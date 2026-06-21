@@ -35,8 +35,8 @@ placeholder names (Green, Blue, Glass, Tabs). They are mechanically just data.
 | Decision | Value |
 |---|---|
 | View | Iso 2.5D, single room at a time |
-| Time model | Real-time, hard daily clock |
-| Daily limiter | Time-of-day + 3am collapse. **No stamina bar.** Actions cost *minutes*, not stamina. |
+| Time model | Real-time, hard daily clock. The clock runs continuously and **never pauses for a click or skips** — it keeps running even during minigames. (Pause = tab-out / pause menu only.) |
+| Daily limiter | Time-of-day + 3am collapse. **No stamina bar.** Time is the currency: the day is spent by *doing things in real-time* — **tending/minigames consume real-time minutes while the clock keeps running**. No discrete per-click time costs, no "click → wait". The lever for difficulty is **day length**. |
 | Placement effect | Drives harvest **speed AND quality** via adjacency/area-of-effect |
 | Core tension | Floor-space scarcity (equipment vs. plants vs. cosmetics) |
 | Progression | Bigger **spaces**: Motel → Apartment → House → Warehouse |
@@ -141,5 +141,6 @@ Everything in the first playable must serve answering that. If the grow loop isn
 - `CLAUDE.md` — this file (the bible / invariants).
 - `docs/PROJECT_OVERVIEW.md` — the design in prose, the why behind each system.
 - `docs/BUILD_PLAN.md` — phased, gated build plan.
+- `docs/PHASE_1_PLAN.md` — the gated slice-by-slice plan for Phase 1 (the grow spiral).
 - `docs/MINIGAMES.md` — the tending + selling minigame specs.
 - `docs/DATA_MODEL.md` — GameState shape and the `data/` tunable schemas.
