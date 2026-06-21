@@ -26,6 +26,17 @@ export interface GridCell {
   row: number;
 }
 
+/** A relative grid displacement (e.g. a footprint or AoE tile, anchor-relative). */
+export interface GridOffset {
+  dcol: number;
+  drow: number;
+}
+
+/** Translate a cell by an offset. Footprints/AoE shapes are offsets applied to an anchor. */
+export function applyOffset(cell: GridCell, off: GridOffset): GridCell {
+  return { col: cell.col + off.dcol, row: cell.row + off.drow };
+}
+
 /** Grid cell (+ elevation) → screen point at the tile's center. */
 export function gridToScreen(col: number, row: number, h: number, layout: IsoLayout): ScreenPoint {
   const { tile, originX, originY } = layout;

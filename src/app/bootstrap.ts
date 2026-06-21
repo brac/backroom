@@ -12,7 +12,9 @@ import { LOGICAL_WIDTH, LOGICAL_HEIGHT } from '../data/design';
 import { ISO_TILE } from '../data/iso';
 import type { IsoLayout } from '../lib/iso';
 import { IsoView } from '../view/isoView';
+import { Hud } from '../ui/hud';
 import { updateHover, selectAtPointer } from '../input/pointer';
+import { armProduct, plantAtPointer } from '../input/build';
 
 /** Center the grid in logical space: cell (0,0)'s origin so the grid midpoint sits at center. */
 function centeredLayout(cols: number, rows: number): IsoLayout {
@@ -55,6 +57,9 @@ export async function bootstrap(seed: number): Promise<void> {
   world.addChild(view.root);
   view.buildFloor(state);
 
+  const hud = new Hud();
+  world.addChild(hud.root);
+
   let viewport: Viewport = computeViewport(window.innerWidth, window.innerHeight);
   const resize = (): void => {
     viewport = computeViewport(window.innerWidth, window.innerHeight);
@@ -72,9 +77,19 @@ export async function bootstrap(seed: number): Promise<void> {
     const p = canvasPoint(e);
     updateHover(state, p.x, p.y, viewport, layout);
   });
+  // Click plants the armed product on an empty slot; if nothing is planted (occupied /
+  // off-grid), fall back to selecting the tile so the highlight still gives feedback.
   app.canvas.addEventListener('pointerdown', (e) => {
     const p = canvasPoint(e);
-    selectAtPointer(state, p.x, p.y, viewport, layout);
+    if (!plantAtPointer(state, p.x, p.y, viewport, layout)) {
+      selectAtPointer(state, p.x, p.y, viewport, layout);
+    }
+  });
+
+  // Keys 1/2 arm which product the next click plants (the minimal build palette).
+  window.addEventListener('keydown', (e) => {
+    if (e.key === '1') armProduct(state, 'green');
+    else if (e.key === '2') armProduct(state, 'blue');
   });
 
   // Fixed-step sim, render decoupled: drain sim steps, then project state to the view.
@@ -82,6 +97,7 @@ export async function bootstrap(seed: number): Promise<void> {
   app.ticker.add((ticker) => {
     sim.advance(ticker.deltaMS);
     view.sync(state);
+    hud.sync(state);
   });
 
   logDeterminism(seed);

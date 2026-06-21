@@ -9,11 +9,42 @@
 import { Mulberry32 } from '../lib/mulberry32';
 import { MOTEL, type SpaceId } from '../data/space';
 import type { GridCell } from '../lib/iso';
+import type { ProductId } from '../data/products';
 
 export interface Slot {
   col: number;
   row: number;
   placementId: string | null;
+}
+
+/** Something placed on the grid. Phase 1 only places plant stations (kind grows later). */
+export interface Placement {
+  id: string;
+  kind: 'plantStation';
+  /** Def key into data/stations.ts (later: data/equipment.ts for kind 'equipment'). */
+  defId: string;
+  /** Anchor cell. */
+  col: number;
+  row: number;
+  /** Absolute cells occupied — the station footprint resolved against the anchor. */
+  footprint: GridCell[];
+}
+
+/** An active grow tied to a plant-station slot. Maturity/stress/quality advance in sim/. */
+export interface Plant {
+  id: string;
+  productId: ProductId;
+  slot: GridCell;
+  maturity: number; // 0..1, advances per tick * effective grow-rate (slice 1.3)
+  health: number; // 0..1
+  stress: number; // 0..1
+  quality: number; // 0..1 accumulating meter -> harvest FLOOR (slice 1.6)
+  tendingStreak: number; // -> harvest CEILING (slice 1.6)
+}
+
+/** The armed build choice — which product the next click plants. */
+export interface BuildState {
+  selectedProductId: ProductId;
 }
 
 export interface SpaceState {
@@ -37,10 +68,15 @@ export interface GameState {
 
   space: SpaceState;
 
-  // --- Seams for later phases, intentionally empty in Phase 0 ---
-  placements: never[]; // -> Placement[] in Phase 1
-  plants: never[]; // -> Plant[] in Phase 1
-  storage: never[]; // -> StorageStack[] in Phase 1
+  /** Monotonic id source for placements/plants. Counter, not RNG — identity, not chance. */
+  nextEntityId: number;
+  placements: Placement[];
+  plants: Plant[];
+
+  build: BuildState;
+
+  // --- Seams for later phases, intentionally empty ---
+  storage: never[]; // -> StorageStack[] in slice 1.6
 
   interaction: Interaction;
 }
@@ -68,8 +104,10 @@ export function createGameState(seed: number): GameState {
     rng: new Mulberry32(seed),
     tick: 0,
     space,
+    nextEntityId: 1,
     placements: [],
     plants: [],
+    build: { selectedProductId: 'green' },
     storage: [],
     interaction: {
       hoverTile: null,
