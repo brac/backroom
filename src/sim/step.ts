@@ -7,8 +7,10 @@
  */
 import type { GameState } from '../state/gameState';
 import { advanceTime } from './time';
+import { stepGrow } from './grow';
 
 export function stepSim(state: GameState): void {
   state.tick += 1;
   advanceTime(state);
+  stepGrow(state);
 }

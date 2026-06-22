@@ -10,7 +10,8 @@
  * `collapsed` and freezes the minute until the player sleeps.
  */
 import type { GameState } from '../state/gameState';
-import { TIME, phaseForMinute } from '../data/time';
+import { TIME, MINUTES_PER_DAY, phaseForMinute } from '../data/time';
+import { growPlants } from './grow';
 
 /** Advance the clock by one fixed tick. */
 export function advanceTime(state: GameState): void {
@@ -36,15 +37,21 @@ export function advanceTime(state: GameState): void {
 }
 
 /**
- * Sleep: the player's one chosen time jump (PHASE_1_PLAN §2). Ends the current day
- * and resets the clock to next morning, clearing a collapse. Growth across the
- * skipped hours is the grow system's job (slice 1.3), not the clock's.
+ * Sleep: the player's one chosen time jump (PHASE_1_PLAN §2). Ends the current day and
+ * resets the clock to next morning, clearing a collapse. Plants grow across the skipped
+ * hours — "you wake to riper plants" — so the earlier you sleep, the longer the night
+ * and the more overnight growth. Returns the skipped in-world minutes.
  */
-export function sleep(state: GameState): void {
+export function sleep(state: GameState): number {
   const t = state.time;
+  // Next morning on the continuous timeline = next day's morningStart.
+  const skipped = Math.max(0, MINUTES_PER_DAY + TIME.morningStart - t.minuteOfDay);
+  growPlants(state, skipped);
+
   t.day += 1;
   t.minuteOfDay = TIME.morningStart;
   t.phase = phaseForMinute(TIME.morningStart);
   t.collapsed = false;
   t.tickInMinute = 0;
+  return skipped;
 }

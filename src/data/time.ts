@@ -14,6 +14,9 @@
 /** Minutes since midnight for a given hour (readability helper; not used in logic). */
 const H = (hour: number): number => hour * 60;
 
+/** A full calendar day. The overnight skip crosses into the next day's morning. */
+export const MINUTES_PER_DAY = H(24);
+
 export interface TimeDef {
   /**
    * Sim ticks per in-world minute. The loop runs at SIM_HZ (240) ticks/real-second, so

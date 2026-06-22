@@ -9,6 +9,7 @@ import { Container, Graphics } from 'pixi.js';
 import type { GameState } from '../state/gameState';
 import { gridToScreen, depthKey, type IsoLayout, type GridCell } from '../lib/iso';
 import { PRODUCTS } from '../data/products';
+import { GROW } from '../data/grow';
 
 const COLOR_TILE = 0x2c2f3a;
 const COLOR_TILE_ALT = 0x33363f;
@@ -17,6 +18,26 @@ const COLOR_SELECT = 0xffd166;
 const COLOR_HOVER = 0x6ee7ff;
 const COLOR_POT = 0x3a3d48;
 const COLOR_PLANT_EDGE = 0x1b1d24;
+/** Stress tint target: a dry, sickly brown the plant color drifts toward as stress rises. */
+const COLOR_STRESS = 0x7a5230;
+const COLOR_BAR_BG = 0x1b1d24;
+const COLOR_MATURITY = 0x9be870;
+const COLOR_READY = 0xffd166;
+
+/** Blend two RGB hex colors; t=0 → a, t=1 → b. Pure view helper, no state touched. */
+function lerpColor(a: number, b: number, t: number): number {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ar = (a >> 16) & 0xff,
+    ag = (a >> 8) & 0xff,
+    ab = a & 0xff;
+  const br = (b >> 16) & 0xff,
+    bg = (b >> 8) & 0xff,
+    bb = b & 0xff;
+  const r = Math.round(ar + (br - ar) * k);
+  const g = Math.round(ag + (bg - ag) * k);
+  const bl = Math.round(ab + (bb - ab) * k);
+  return (r << 16) | (g << 8) | bl;
+}
 
 export class IsoView {
   readonly root: Container;
@@ -75,8 +96,9 @@ export class IsoView {
 
   /**
    * Redraw plants back-to-front. A pot diamond marks the station; a colored blob raised
-   * above it reads the product (Green vs Blue distinct per data/products.ts). Pure
-   * projection — no state is mutated here.
+   * above it reads the product (Green vs Blue distinct per data/products.ts), tinted
+   * toward brown by stress. A bar above it fills with maturity, and a ring marks
+   * harvest-ready. Pure projection — no state is mutated here.
    */
   private drawContent(state: GameState): void {
     this.content.clear();
@@ -86,14 +108,33 @@ export class IsoView {
     for (const plant of ordered) {
       const product = PRODUCTS[plant.productId];
       const c = gridToScreen(plant.slot.col, plant.slot.row, 0, this.layout);
+      const cy = c.y - this.layout.tile.heightStep * 0.5;
+
       this.content
         .poly(this.diamond(plant.slot.col, plant.slot.row, 0.5))
         .fill(COLOR_POT)
         .stroke({ color: COLOR_EDGE, width: 1 });
+
+      // Harvest-ready ring (drawn under the blob so it reads as a glow).
+      if (plant.maturity >= GROW.harvestReady) {
+        this.content.circle(c.x, cy, 19).stroke({ color: COLOR_READY, width: 3 });
+      }
+
+      const tint = lerpColor(product.color, COLOR_STRESS, plant.stress);
+      this.content.circle(c.x, cy, 14).fill(tint).stroke({ color: COLOR_PLANT_EDGE, width: 2 });
+
+      // Maturity bar floating above the blob.
+      const barW = 30;
+      const barH = 5;
+      const bx = c.x - barW / 2;
+      const by = cy - 26;
       this.content
-        .circle(c.x, c.y - this.layout.tile.heightStep * 0.5, 14)
-        .fill(product.color)
-        .stroke({ color: COLOR_PLANT_EDGE, width: 2 });
+        .rect(bx, by, barW, barH)
+        .fill(COLOR_BAR_BG)
+        .stroke({ color: COLOR_PLANT_EDGE, width: 1 });
+      if (plant.maturity > 0) {
+        this.content.rect(bx, by, barW * plant.maturity, barH).fill(COLOR_MATURITY);
+      }
     }
   }
 
