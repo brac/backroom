@@ -71,6 +71,7 @@ export function plantAt(state: GameState, col: number, row: number): Placement |
     stress: 0,
     quality: 0,
     tendingStreak: 0,
+    needsWater: false,
   };
 
   state.placements.push(placement);

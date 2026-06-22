@@ -50,6 +50,7 @@ export class Hud {
         ? PRODUCTS[state.build.selectedProductId].name
         : `${EQUIPMENT[tool.equipmentId].name} (equip)`;
     const aoe = state.interaction.debugAoe ? 'on' : 'off';
-    this.line.text = `Armed: ${armed}   Plants: ${state.plants.length}   [1]Green [2]Blue [3]Light [4]Fan  [S]Sleep  [D]AoE:${aoe}`;
+    const watering = state.minigame ? '   WATERING — release in the green zone' : '';
+    this.line.text = `Armed: ${armed}   Plants: ${state.plants.length}   [1]Green [2]Blue [3]Light [4]Fan [5]Water  [S]Sleep  [D]AoE:${aoe}${watering}`;
   }
 }

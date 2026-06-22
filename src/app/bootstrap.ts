@@ -15,7 +15,9 @@ import { IsoView } from '../view/isoView';
 import { Hud } from '../ui/hud';
 import { updateHover, selectAtPointer } from '../input/pointer';
 import { armProduct, armEquipment, buildAtPointer } from '../input/build';
+import { startWateringAtPointer } from '../input/tend';
 import { sleep } from '../sim/time';
+import { releaseWatering } from '../sim/watering';
 
 /** Center the grid in logical space: cell (0,0)'s origin so the grid midpoint sits at center. */
 function centeredLayout(cols: number, rows: number): IsoLayout {
@@ -78,22 +80,26 @@ export async function bootstrap(seed: number): Promise<void> {
     const p = canvasPoint(e);
     updateHover(state, p.x, p.y, viewport, layout);
   });
-  // Click applies the armed build tool (plant or equipment) on an empty slot; if nothing
-  // fits (occupied / off-grid), fall back to selecting the tile for highlight feedback.
+  // Press: a plant pinging for water opens the watering gauge (hold to fill); otherwise
+  // apply the armed build tool; otherwise select the tile for highlight feedback.
   app.canvas.addEventListener('pointerdown', (e) => {
     const p = canvasPoint(e);
+    if (startWateringAtPointer(state, p.x, p.y, viewport, layout)) return;
     if (!buildAtPointer(state, p.x, p.y, viewport, layout)) {
       selectAtPointer(state, p.x, p.y, viewport, layout);
     }
   });
+  // Release anywhere commits an open watering gauge at its current fill (the green-zone read).
+  window.addEventListener('pointerup', () => releaseWatering(state));
 
-  // Build palette: 1/2 arm a product to plant; 3/4 arm equipment to place.
+  // Build palette: 1/2 arm a product to plant; 3/4/5 arm equipment to place.
   // S = sleep (the one chosen time jump); D toggles the debug AoE overlay.
   window.addEventListener('keydown', (e) => {
     if (e.key === '1') armProduct(state, 'green');
     else if (e.key === '2') armProduct(state, 'blue');
     else if (e.key === '3') armEquipment(state, 'light');
     else if (e.key === '4') armEquipment(state, 'fan');
+    else if (e.key === '5') armEquipment(state, 'water');
     else if (e.key === 's' || e.key === 'S') sleep(state);
     else if (e.key === 'd' || e.key === 'D') {
       state.interaction.debugAoe = !state.interaction.debugAoe;

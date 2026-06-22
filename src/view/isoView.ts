@@ -11,6 +11,7 @@ import { gridToScreen, depthKey, type IsoLayout, type GridCell } from '../lib/is
 import { PRODUCTS } from '../data/products';
 import { GROW } from '../data/grow';
 import { EQUIPMENT } from '../data/equipment';
+import { WATERING } from '../data/minigames';
 import { coveredCells, type AoeShape } from '../lib/aoe';
 
 const COLOR_TILE = 0x2c2f3a;
@@ -25,6 +26,8 @@ const COLOR_STRESS = 0x7a5230;
 const COLOR_BAR_BG = 0x1b1d24;
 const COLOR_MATURITY = 0x9be870;
 const COLOR_READY = 0xffd166;
+const COLOR_WATER = 0x4aa3ff;
+const COLOR_GREENZONE = 0x6ab04c;
 
 /** Blend two RGB hex colors; t=0 → a, t=1 → b. Pure view helper, no state touched. */
 function lerpColor(a: number, b: number, t: number): number {
@@ -96,6 +99,37 @@ export class IsoView {
         width: 2,
       });
     }
+
+    this.drawMinigame(state);
+  }
+
+  /**
+   * The active watering gauge, anchored beside its plant (MINIGAMES.md §1). A vertical
+   * bar: the green zone band marks where to release; the water fill rises while held.
+   */
+  private drawMinigame(state: GameState): void {
+    const mg = state.minigame;
+    if (!mg) return;
+    const plant = state.plants.find((p) => p.id === mg.plantId);
+    if (!plant) return;
+
+    const c = gridToScreen(plant.slot.col, plant.slot.row, 0, this.layout);
+    const cy = c.y - this.layout.tile.heightStep * 0.5;
+    const h = 64;
+    const w = 12;
+    const x = c.x + 22;
+    const bottom = cy + 20;
+
+    this.overlay
+      .rect(x, bottom - h, w, h)
+      .fill(COLOR_BAR_BG)
+      .stroke({ color: COLOR_EDGE, width: 1 });
+
+    const { lo, hi } = WATERING.greenZone;
+    this.overlay.rect(x, bottom - hi * h, w, (hi - lo) * h).fill({ color: COLOR_GREENZONE, alpha: 0.55 });
+
+    const fill = mg.gauge * h;
+    this.overlay.rect(x, bottom - fill, w, fill).fill({ color: COLOR_WATER, alpha: 0.95 });
   }
 
   /** Debug overlay (toggle): outline every equipment's covered tiles in its tint. */
@@ -155,6 +189,14 @@ export class IsoView {
         .stroke({ color: COLOR_PLANT_EDGE, width: 1 });
       if (plant.maturity > 0) {
         this.content.rect(bx, by, barW * plant.maturity, barH).fill(COLOR_MATURITY);
+      }
+
+      // Water ping: a droplet when the plant is dry and asking to be watered.
+      if (plant.needsWater) {
+        this.content
+          .circle(bx + barW + 9, by + barH / 2, 5)
+          .fill(COLOR_WATER)
+          .stroke({ color: COLOR_PLANT_EDGE, width: 1 });
       }
     }
   }

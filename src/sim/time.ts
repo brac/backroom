@@ -53,5 +53,6 @@ export function sleep(state: GameState): number {
   t.phase = phaseForMinute(TIME.morningStart);
   t.collapsed = false;
   t.tickInMinute = 0;
+  state.minigame = null; // an in-progress water is abandoned by sleeping
   return skipped;
 }

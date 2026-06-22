@@ -106,7 +106,11 @@ describe('sim/grow — growth over time (slice 1.3)', () => {
 describe('sim/grow — placement matters (slice 1.4 AoE)', () => {
   it('envForSlot is neutral with no equipment', () => {
     const s = createGameState(1);
-    expect(envForSlot(s, { col: 2, row: 2 })).toEqual({ maturityMult: 1, stressReduction: 0 });
+    expect(envForSlot(s, { col: 2, row: 2 })).toEqual({
+      maturityMult: 1,
+      stressReduction: 0,
+      autoWater: false,
+    });
   });
 
   it('a light cone multiplies grow-rate only on covered tiles', () => {

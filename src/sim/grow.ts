@@ -16,6 +16,7 @@ import type { GameState } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
 import { GROW } from '../data/grow';
 import { TIME } from '../data/time';
+import { WATERING } from '../data/minigames';
 import { EQUIPMENT } from '../data/equipment';
 import { aoeCovers, type AoeShape } from '../lib/aoe';
 import type { GridCell } from '../lib/iso';
@@ -30,12 +31,15 @@ interface SlotEnv {
   maturityMult: number;
   /** Combined stress reduction in [0,1) — fans stack multiplicatively on remaining stress. */
   stressReduction: number;
+  /** Covered by a water source → no dryness stress, never pings for watering. */
+  autoWater: boolean;
 }
 
 /** Aggregate equipment AoE over `cell` (PHASE_1_PLAN §1.4, DATA_MODEL "Effective grow-rate"). */
 export function envForSlot(state: GameState, cell: GridCell): SlotEnv {
   let maturityMult = 1;
   let stressKept = 1; // fraction of stress accrual that survives the fans
+  let autoWater = false;
   for (const p of state.placements) {
     if (p.kind !== 'equipment') continue;
     const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
@@ -43,8 +47,9 @@ export function envForSlot(state: GameState, cell: GridCell): SlotEnv {
     if (!aoeCovers({ col: p.col, row: p.row }, shape, cell)) continue;
     if (def.effect.maturityMult) maturityMult *= def.effect.maturityMult;
     if (def.effect.stressReduction) stressKept *= 1 - def.effect.stressReduction;
+    if (def.effect.autoWater) autoWater = true;
   }
-  return { maturityMult, stressReduction: 1 - stressKept };
+  return { maturityMult, stressReduction: 1 - stressKept, autoWater };
 }
 
 /** Quality accrued per sim-minute (the DATA_MODEL qualityCurve): suppressed by stress. */
@@ -59,13 +64,16 @@ export function growPlants(state: GameState, minutes: number): void {
     const product = PRODUCTS[plant.productId];
     const env = envForSlot(state, plant.slot);
     const growRate = product.baseGrowRate * env.maturityMult;
-    const stressGain = product.baseStress * (1 - env.stressReduction);
+    // Auto-watered plants accrue no dryness stress (the only stress source in Phase 1).
+    const stressGain = env.autoWater ? 0 : product.baseStress * (1 - env.stressReduction);
 
     plant.maturity = clamp01(plant.maturity + growRate * minutes);
     plant.stress = clamp01(plant.stress + stressGain * minutes);
     plant.quality = clamp01(
       plant.quality + qualityGainPerMinute(plant.health, plant.stress) * minutes,
     );
+    // Ping for watering once stress crosses the trigger — unless built out by a water source.
+    plant.needsWater = !env.autoWater && plant.stress >= WATERING.stressTrigger;
   }
 }
 

@@ -13,13 +13,19 @@
 import type { GridOffset } from '../lib/iso';
 import type { AoeShape } from '../lib/aoe';
 
-export type EquipmentId = 'light' | 'fan';
+export type EquipmentId = 'light' | 'fan' | 'water';
 
 export interface EquipmentEffect {
   /** Light: multiply the plant's grow-rate while covered (>1 = faster). */
   maturityMult?: number;
   /** Fan: fraction of stress accrual removed while covered (0..1). */
   stressReduction?: number;
+  /**
+   * Water source: covered plants never accrue dryness stress and never ping for the
+   * watering minigame (DATA_MODEL: "if env.autoWater, stress doesn't accumulate"). This
+   * is the skip-by-building proof — build the water in and the minigame disappears.
+   */
+  autoWater?: boolean;
 }
 
 export interface EquipmentDef {
@@ -55,7 +61,17 @@ export const FAN: EquipmentDef = {
   color: 0x8fd3ff,
 };
 
+export const WATER: EquipmentDef = {
+  id: 'water',
+  name: 'Water',
+  footprint: SINGLE_TILE,
+  aoe: { kind: 'radius', radius: 1 },
+  effect: { autoWater: true },
+  color: 0x4aa3ff,
+};
+
 export const EQUIPMENT: Record<EquipmentId, EquipmentDef> = {
   light: LIGHT,
   fan: FAN,
+  water: WATER,
 };

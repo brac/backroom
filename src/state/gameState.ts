@@ -56,6 +56,19 @@ export interface Plant {
   stress: number; // 0..1
   quality: number; // 0..1 accumulating meter -> harvest FLOOR (slice 1.6)
   tendingStreak: number; // -> harvest CEILING (slice 1.6)
+  /** Pings for the watering minigame: stress past threshold and not auto-watered (1.5). */
+  needsWater: boolean;
+}
+
+/**
+ * The active tending minigame (slice 1.5). Transient state so the view stays a dumb
+ * projection. Watering: the gauge rises while the player holds; releasing commits it.
+ * The clock keeps running the whole time it is open (PHASE_1_PLAN §1.5).
+ */
+export interface WateringGame {
+  kind: 'watering';
+  plantId: string;
+  gauge: number; // 0..1, rises while held
 }
 
 /** What the next grid click places: plant the armed product, or set down equipment. */
@@ -99,6 +112,9 @@ export interface GameState {
 
   build: BuildState;
 
+  /** The active tending minigame, or null. One at a time (slice 1.5). */
+  minigame: WateringGame | null;
+
   // --- Seams for later phases, intentionally empty ---
   storage: never[]; // -> StorageStack[] in slice 1.6
 
@@ -139,6 +155,7 @@ export function createGameState(seed: number): GameState {
     placements: [],
     plants: [],
     build: { selectedProductId: 'green', tool: { kind: 'plant' } },
+    minigame: null,
     storage: [],
     interaction: {
       hoverTile: null,
