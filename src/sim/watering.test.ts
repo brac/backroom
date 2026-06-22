@@ -37,8 +37,8 @@ describe('sim/watering — the watering minigame (slice 1.5)', () => {
 
   it('a water source suppresses the ping entirely (skip-by-building)', () => {
     const s = createGameState(1);
-    placeEquipment(s, 'water', 2, 2);
-    plantAt(s, 2, 3); // within the water radius
+    plantAt(s, 2, 2);
+    placeEquipment(s, 'water', 2, 2); // stacked on the plant's tile (per-square)
     growPlants(s, 100000); // would massively over-stress an exposed plant
     expect(s.plants[0].stress).toBe(0);
     expect(s.plants[0].needsWater).toBe(false);

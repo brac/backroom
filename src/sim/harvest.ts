@@ -9,6 +9,7 @@
 import type { GameState, Plant, StorageStack } from '../state/gameState';
 import type { ProductId } from '../data/products';
 import { GROW } from '../data/grow';
+import { envForSlot } from './grow';
 import {
   harvestFloor,
   harvestCeiling,
@@ -30,15 +31,20 @@ export function canHarvest(plant: Plant): boolean {
   return plant.maturity >= GROW.harvestReady;
 }
 
-/** Remove the plant-station placement anchored at (col,row) and free its slots. */
+/**
+ * Remove the plant-station placement anchored at (col,row) and detach it from its slots.
+ * Boosters stacked on the tile stay put (they're separate placements) — harvesting frees
+ * the tile to replant under the existing kit.
+ */
 function clearStationAt(state: GameState, col: number, row: number): void {
   const idx = state.placements.findIndex(
     (p) => p.kind === 'plantStation' && p.col === col && p.row === row,
   );
   if (idx < 0) return;
-  for (const cell of state.placements[idx].footprint) {
+  const station = state.placements[idx];
+  for (const cell of station.footprint) {
     const slot = state.space.slots.find((s) => s.col === cell.col && s.row === cell.row);
-    if (slot) slot.placementId = null;
+    if (slot) slot.placementIds = slot.placementIds.filter((id) => id !== station.id);
   }
   state.placements.splice(idx, 1);
 }
@@ -57,7 +63,9 @@ export function harvestPlant(state: GameState, plantId: string): HarvestOutcome 
   const ceiling = harvestCeiling(floor, plant.tendingStreak);
   const result = floor + (ceiling - floor) * state.rng.next(); // the single roll
   const tier = tierForResult(result);
-  const quantity = yieldForResult(result);
+  // Nutrients stacked on the plant's tile multiply the rolled yield (per-square model).
+  const env = envForSlot(state, plant.slot);
+  const quantity = Math.round(yieldForResult(result) * env.yieldMult);
 
   const stack: StorageStack = {
     id: `stack-${state.nextEntityId++}`,
@@ -65,6 +73,7 @@ export function harvestPlant(state: GameState, plantId: string): HarvestOutcome 
     quantity,
     tier: tier.id,
     quality: result,
+    packed: false, // harvest banks RAW; the pack station packs it (slice 2.3)
   };
   state.storage.push(stack);
 

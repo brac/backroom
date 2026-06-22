@@ -8,48 +8,75 @@
  *   - in one big jump across the overnight sleep skip (sim/time.ts `sleep`),
  * so "you wake to riper plants" is the same math as real-time growth.
  *
- * Placement is fused in here (slice 1.4): the AoE of every light/fan covering a plant's
- * slot multiplies its grow-rate and reduces its stress accrual. A well-placed corner
- * grows itself; a bad slot stays slow and stressed — the whole trick (DATA_MODEL).
+ * Placement is fused in here (HYBRID model): a booster's AoE reaches its own tile plus
+ * the 4 orthogonal neighbors (nutrients are self-only), so every booster whose AoE covers
+ * a plant's tile drives its grow-rate, stress, watering, and yield. A well-covered tile
+ * grows itself; an uncovered one stays slow and stressed — the whole trick (DATA_MODEL).
  */
-import type { GameState } from '../state/gameState';
+import type { GameState, Placement } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
 import { GROW } from '../data/grow';
 import { TIME } from '../data/time';
 import { WATERING } from '../data/minigames';
-import { EQUIPMENT } from '../data/equipment';
-import { aoeCovers, type AoeShape } from '../lib/aoe';
+import { EQUIPMENT, AOE_FALLOFF } from '../data/equipment';
 import type { GridCell } from '../lib/iso';
+
+/**
+ * How strongly an equipment placement affects `cell`: 1 directly under the booster (the
+ * anchor tile), AOE_FALLOFF on an orthogonal AoE tile, 0 if uncovered. The falloff is the
+ * "directly under = full, AoE = 40%" rule.
+ */
+function aoeStrength(p: Placement, cell: GridCell): number {
+  const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
+  for (const off of def.aoe) {
+    if (p.col + off.dcol === cell.col && p.row + off.drow === cell.row) {
+      return off.dcol === 0 && off.drow === 0 ? 1 : AOE_FALLOFF;
+    }
+  }
+  return 0;
+}
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-/** The aggregated environment a slot sits in, from all equipment AoE covering it. */
-interface SlotEnv {
-  /** Product of every covering light's maturityMult (1 = no light). */
+/** The aggregated environment a tile provides, from every booster stacked on that tile. */
+export interface SlotEnv {
+  /** Product of every stacked light's maturityMult (1 = no light). */
   maturityMult: number;
   /** Combined stress reduction in [0,1) — fans stack multiplicatively on remaining stress. */
   stressReduction: number;
-  /** Covered by a water source → no dryness stress, never pings for watering. */
+  /** A water source on the tile → no dryness stress, never pings for watering. */
   autoWater: boolean;
+  /** Product of every stacked nutrients' yieldMult (1 = none); applied at harvest. */
+  yieldMult: number;
 }
 
-/** Aggregate equipment AoE over `cell` (PHASE_1_PLAN §1.4, DATA_MODEL "Effective grow-rate"). */
+/**
+ * Aggregate every booster whose AoE covers `cell`, each scaled by its position strength
+ * (HYBRID model: full directly under, AOE_FALLOFF on AoE tiles). Numeric effects lerp
+ * toward neutral by strength; autoWater is binary, so it only fully waters directly under
+ * the source — an AoE tile instead gets a partial (strength-scaled) dryness reduction.
+ */
 export function envForSlot(state: GameState, cell: GridCell): SlotEnv {
   let maturityMult = 1;
-  let stressKept = 1; // fraction of stress accrual that survives the fans
+  let stressKept = 1; // fraction of stress accrual that survives the fans/water
   let autoWater = false;
+  let yieldMult = 1;
   for (const p of state.placements) {
     if (p.kind !== 'equipment') continue;
+    const strength = aoeStrength(p, cell);
+    if (strength === 0) continue; // own tile + NSEW (nutrients: own tile only)
     const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
-    const shape: AoeShape = def.aoe;
-    if (!aoeCovers({ col: p.col, row: p.row }, shape, cell)) continue;
-    if (def.effect.maturityMult) maturityMult *= def.effect.maturityMult;
-    if (def.effect.stressReduction) stressKept *= 1 - def.effect.stressReduction;
-    if (def.effect.autoWater) autoWater = true;
+    if (def.effect.maturityMult) maturityMult *= 1 + (def.effect.maturityMult - 1) * strength;
+    if (def.effect.stressReduction) stressKept *= 1 - def.effect.stressReduction * strength;
+    if (def.effect.autoWater) {
+      if (strength >= 1) autoWater = true; // full water only directly under the source
+      else stressKept *= 1 - strength; // AoE tile: partial dryness relief, can still ping
+    }
+    if (def.effect.yieldMult) yieldMult *= 1 + (def.effect.yieldMult - 1) * strength;
   }
-  return { maturityMult, stressReduction: 1 - stressKept, autoWater };
+  return { maturityMult, stressReduction: 1 - stressKept, autoWater, yieldMult };
 }
 
 /** Quality accrued per sim-minute (the DATA_MODEL qualityCurve): suppressed by stress. */
@@ -74,6 +101,19 @@ export function growPlants(state: GameState, minutes: number): void {
     );
     // Ping for watering once stress crosses the trigger — unless built out by a water source.
     plant.needsWater = !env.autoWater && plant.stress >= WATERING.stressTrigger;
+  }
+}
+
+/**
+ * DEV ONLY (not a player verb): ripen every plant to harvest-ready instantly so the
+ * harvest → sell → reinvest spiral can be exercised without waiting out the clock.
+ * Touches only maturity (and clears the watering ping) — quality stays the earned
+ * floor, so a fast-forwarded plant still rewards good placement/tending.
+ */
+export function completeAllGrowth(state: GameState): void {
+  for (const plant of state.plants) {
+    plant.maturity = GROW.harvestReady;
+    plant.needsWater = false;
   }
 }
 

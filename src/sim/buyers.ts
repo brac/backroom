@@ -12,7 +12,7 @@ import { PRODUCTS } from '../data/products';
 import {
   ARCHETYPES,
   BUYER_GEN,
-  EVENING_SLOTS,
+  VISIT_SLOTS,
   PRICE,
   SELLABLE_PRODUCTS,
   unitPrice,
@@ -53,6 +53,7 @@ function generateTexts(state: GameState): void {
     productId,
     quantity,
     arrivedMinute: minute,
+    draftSlotIndex: null,
     slotIndex: null,
     resolved: false,
   });
@@ -60,43 +61,69 @@ function generateTexts(state: GameState): void {
   sel.nextTextMinute = minute + BUYER_GEN.textIntervalMinutes;
 }
 
-/** Bring the earliest due, scheduled, unresolved buyer to the counter (one at a time). */
+/**
+ * Bring the earliest due, scheduled, unresolved buyer to the counter (one at a time).
+ * Buyers arrive whenever their assigned slot time passes — slots now span the day from
+ * mid-morning (BACKLOG), so this is no longer evening-gated; the per-slot time is the gate.
+ */
 function arriveBuyer(state: GameState): void {
   const sel = state.selling;
   if (sel.activeBuyer) return;
-  if (state.time.minuteOfDay < TIME.eveningStart) return;
 
   // Among due, scheduled, unresolved buyers, serve the earliest scheduled slot first.
   let chosen: BuyerText | null = null;
   for (const text of sel.texts) {
     if (text.resolved || text.slotIndex === null) continue;
-    if (state.time.minuteOfDay < EVENING_SLOTS[text.slotIndex]) continue;
-    if (!chosen || EVENING_SLOTS[text.slotIndex] < EVENING_SLOTS[chosen.slotIndex!]) chosen = text;
+    if (state.time.minuteOfDay < VISIT_SLOTS[text.slotIndex]) continue;
+    if (!chosen || VISIT_SLOTS[text.slotIndex] < VISIT_SLOTS[chosen.slotIndex!]) chosen = text;
   }
   if (!chosen) return;
   sel.activeBuyer = { textId: chosen.id, phase: 'counter', fetchedQuality: null, unitPrice: null };
 }
 
+/**
+ * Stage a slot pick without committing it — the player is mulling a reply. Nothing
+ * arrives off a draft; only `sendReply` locks it in. Re-stageable until sent.
+ */
+export function stageSlot(state: GameState, textId: string, slotIndex: number): boolean {
+  if (slotIndex < 0 || slotIndex >= VISIT_SLOTS.length) return false;
+  const text = textOf(state, textId);
+  if (!text || text.resolved || text.slotIndex !== null) return false; // locked once sent
+  text.draftSlotIndex = slotIndex;
+  return true;
+}
+
+/** Send the staged reply: commit the draft to the real schedule (the lock-in). */
+export function sendReply(state: GameState, textId: string): boolean {
+  const text = textOf(state, textId);
+  if (!text || text.resolved || text.slotIndex !== null) return false;
+  if (text.draftSlotIndex === null) return false; // nothing staged to send
+  return scheduleText(state, textId, text.draftSlotIndex);
+}
+
 /** Assign a text to an evening slot — the one real selling decision (daytime, calm). */
 export function scheduleText(state: GameState, textId: string, slotIndex: number): boolean {
-  if (slotIndex < 0 || slotIndex >= EVENING_SLOTS.length) return false;
+  if (slotIndex < 0 || slotIndex >= VISIT_SLOTS.length) return false;
   const text = textOf(state, textId);
   if (!text || text.resolved) return false;
   text.slotIndex = slotIndex;
   return true;
 }
 
-/** Total units of a product in storage. */
+// Selling draws ONLY from packed stock (slice 2.4): packing gates selling, so raw harvest
+// sitting in the back room is invisible to buyers until it's packed at the table.
+
+/** Total PACKED units of a product in storage. */
 function availableQuantity(state: GameState, productId: string): number {
-  return state.storage.reduce((n, s) => (s.productId === productId ? n + s.quantity : n), 0);
+  return state.storage.reduce((n, s) => (s.productId === productId && s.packed ? n + s.quantity : n), 0);
 }
 
-/** Avg 0..1 quality over the first `quantity` units of a product (peek; no mutation). */
+/** Avg 0..1 quality over the first `quantity` PACKED units of a product (peek; no mutation). */
 function peekAverageQuality(state: GameState, productId: string, quantity: number): number {
   let need = quantity;
   let qualityUnits = 0;
   for (const stack of state.storage) {
-    if (stack.productId !== productId || need <= 0) continue;
+    if (stack.productId !== productId || !stack.packed || need <= 0) continue;
     const take = Math.min(need, stack.quantity);
     qualityUnits += take * stack.quality;
     need -= take;
@@ -104,11 +131,11 @@ function peekAverageQuality(state: GameState, productId: string, quantity: numbe
   return qualityUnits / quantity;
 }
 
-/** Remove `quantity` units of a product from storage (only on a closed sale). */
+/** Remove `quantity` PACKED units of a product from storage (only on a closed sale). */
 function removeFromStorage(state: GameState, productId: string, quantity: number): void {
   let need = quantity;
   for (const stack of state.storage) {
-    if (stack.productId !== productId || need <= 0) continue;
+    if (stack.productId !== productId || !stack.packed || need <= 0) continue;
     const take = Math.min(need, stack.quantity);
     stack.quantity -= take;
     need -= take;

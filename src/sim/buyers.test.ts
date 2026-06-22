@@ -3,12 +3,14 @@ import { createGameState, type GameState, type StorageStack } from '../state/gam
 import { stepSim } from './step';
 import {
   scheduleText,
+  stageSlot,
+  sendReply,
   fetchForActiveBuyer,
   resolvePrice,
   dismissActiveBuyer,
 } from './buyers';
 import { sleep } from './time';
-import { BUYER_GEN, EVENING_SLOTS, ARCHETYPES, PRICE, unitPrice } from '../data/buyers';
+import { BUYER_GEN, VISIT_SLOTS, ARCHETYPES, PRICE, unitPrice } from '../data/buyers';
 import { TIME } from '../data/time';
 import { PRODUCTS } from '../data/products';
 
@@ -21,9 +23,9 @@ function runToMinute(s: GameState, targetMinute: number): void {
   }
 }
 
-/** Drop a storage stack of a product so fetches can succeed. */
+/** Drop a packed (sellable) storage stack of a product so fetches can succeed. */
 function stock(s: GameState, productId: StorageStack['productId'], quantity: number, quality = 0.8) {
-  s.storage.push({ id: `seed-${quantity}`, productId, quantity, tier: 'fine', quality });
+  s.storage.push({ id: `seed-${quantity}`, productId, quantity, tier: 'fine', quality, packed: true });
 }
 
 describe('sim/buyers — text generation (slice 1.7)', () => {
@@ -48,20 +50,51 @@ describe('sim/buyers — text generation (slice 1.7)', () => {
 describe('sim/buyers — schedule & arrival', () => {
   it('a scheduled buyer arrives at the counter once its slot time passes', () => {
     const s = createGameState(7);
-    runToMinute(s, TIME.eveningStart);
+    runToMinute(s, BUYER_GEN.firstTextMinute + 1); // first text has arrived
     const text = s.selling.texts[0];
     expect(scheduleText(s, text.id, 0)).toBe(true);
 
-    runToMinute(s, EVENING_SLOTS[0]);
+    runToMinute(s, VISIT_SLOTS[0]);
     expect(s.selling.activeBuyer?.textId).toBe(text.id);
     expect(s.selling.activeBuyer?.phase).toBe('counter');
   });
 
-  it('does not arrive before the assigned slot', () => {
+  it('staging a slot does not schedule until the reply is sent', () => {
+    const s = createGameState(7);
+    runToMinute(s, BUYER_GEN.firstTextMinute + 1);
+    const text = s.selling.texts[0];
+
+    // Stage stays a draft — nothing is committed and no buyer arrives.
+    expect(stageSlot(s, text.id, 0)).toBe(true);
+    expect(text.draftSlotIndex).toBe(0);
+    expect(text.slotIndex).toBeNull();
+
+    // Re-stage before sending is allowed.
+    expect(stageSlot(s, text.id, 1)).toBe(true);
+    expect(text.draftSlotIndex).toBe(1);
+
+    // Send locks the draft in; the slot is now immutable.
+    expect(sendReply(s, text.id)).toBe(true);
+    expect(text.slotIndex).toBe(1);
+    expect(stageSlot(s, text.id, 2)).toBe(false);
+
+    runToMinute(s, VISIT_SLOTS[1]);
+    expect(s.selling.activeBuyer?.textId).toBe(text.id);
+  });
+
+  it('sending with nothing staged is a no-op', () => {
     const s = createGameState(7);
     runToMinute(s, TIME.eveningStart);
+    const text = s.selling.texts[0];
+    expect(sendReply(s, text.id)).toBe(false);
+    expect(text.slotIndex).toBeNull();
+  });
+
+  it('does not arrive before the assigned slot', () => {
+    const s = createGameState(7);
+    runToMinute(s, BUYER_GEN.firstTextMinute + 1);
     scheduleText(s, s.selling.texts[0].id, 2); // the latest slot
-    runToMinute(s, EVENING_SLOTS[1]);
+    runToMinute(s, VISIT_SLOTS[1]);
     expect(s.selling.activeBuyer).toBeNull();
   });
 });
@@ -69,10 +102,10 @@ describe('sim/buyers — schedule & arrival', () => {
 describe('sim/buyers — fetch & price beat', () => {
   function buyerAtCounter(seed = 7) {
     const s = createGameState(seed);
-    runToMinute(s, TIME.eveningStart);
+    runToMinute(s, BUYER_GEN.firstTextMinute + 1);
     const text = s.selling.texts[0];
     scheduleText(s, text.id, 0);
-    runToMinute(s, EVENING_SLOTS[0]);
+    runToMinute(s, VISIT_SLOTS[0]);
     return { s, text };
   }
 
@@ -93,6 +126,27 @@ describe('sim/buyers — fetch & price beat', () => {
     expect(s.heat).toBe(PRODUCTS[text.productId].heatPerSale);
     expect(s.selling.activeBuyer).toBeNull();
     expect(s.storage).toHaveLength(0); // product left the back room
+  });
+
+  it('ignores RAW stock — only packed product is sellable (slice 2.4)', () => {
+    const { s, text } = buyerAtCounter();
+    // The exact order is on hand, but RAW (unpacked) — invisible to the buyer.
+    s.storage.push({
+      id: 'raw',
+      productId: text.productId,
+      quantity: text.quantity,
+      tier: 'fine',
+      quality: 0.8,
+      packed: false,
+    });
+    fetchForActiveBuyer(s);
+    expect(s.selling.activeBuyer?.phase).toBe('noStock');
+
+    // Pack it (flip to packed) and the same fetch now finds stock.
+    s.storage[0].packed = true;
+    s.selling.activeBuyer!.phase = 'counter'; // retry the fetch
+    fetchForActiveBuyer(s);
+    expect(s.selling.activeBuyer?.phase).toBe('fetched');
   });
 
   it('fetch without stock is a lost sale (noStock → dismiss)', () => {

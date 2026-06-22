@@ -5,14 +5,26 @@
  * Two layers: the static floor (built once from the grid) and a thin overlay that is
  * re-synced each frame for hover/selection highlights.
  */
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import type { GameState } from '../state/gameState';
 import { gridToScreen, depthKey, type IsoLayout, type GridCell } from '../lib/iso';
 import { PRODUCTS } from '../data/products';
 import { GROW } from '../data/grow';
 import { EQUIPMENT } from '../data/equipment';
+import { PACK_STATION } from '../data/packing';
+import { STASHES } from '../data/stash';
 import { WATERING } from '../data/minigames';
-import { coveredCells, type AoeShape } from '../lib/aoe';
+
+/**
+ * Screen offsets for each booster's chip, so a tile stacking several boosters (per-square
+ * model) reads as a cluster around the plant blob rather than overlapping it.
+ */
+const CHIP_OFFSET: Record<string, { dx: number; dy: number }> = {
+  light: { dx: 0, dy: -19 },
+  fan: { dx: 18, dy: -3 },
+  water: { dx: -18, dy: -3 },
+  nutrients: { dx: 0, dy: 15 },
+};
 
 const COLOR_TILE = 0x2c2f3a;
 const COLOR_TILE_ALT = 0x33363f;
@@ -28,6 +40,7 @@ const COLOR_MATURITY = 0x9be870;
 const COLOR_READY = 0xffd166;
 const COLOR_WATER = 0x4aa3ff;
 const COLOR_GREENZONE = 0x6ab04c;
+const COLOR_COORDS = 0x8a8f9c;
 
 /** Blend two RGB hex colors; t=0 → a, t=1 → b. Pure view helper, no state touched. */
 function lerpColor(a: number, b: number, t: number): number {
@@ -49,6 +62,7 @@ export class IsoView {
   private readonly floorLayer: Container;
   private readonly content: Graphics;
   private readonly overlay: Graphics;
+  private readonly debugLayer: Container;
   private readonly layout: IsoLayout;
 
   constructor(layout: IsoLayout) {
@@ -57,10 +71,13 @@ export class IsoView {
     this.floorLayer = new Container();
     this.content = new Graphics();
     this.overlay = new Graphics();
-    // Floor (static) → content (plants/placements) → overlay (hover/selection highlights).
+    this.debugLayer = new Container();
+    this.debugLayer.visible = false;
+    // Floor (static) → content (plants/placements) → overlay (highlights) → debug coords.
     this.root.addChild(this.floorLayer);
     this.root.addChild(this.content);
     this.root.addChild(this.overlay);
+    this.root.addChild(this.debugLayer);
   }
 
   /** Build the static motel floor once, painted back-to-front by depth key. */
@@ -75,6 +92,26 @@ export class IsoView {
       g.poly(this.diamond(slot.col, slot.row)).fill(checker).stroke({ color: COLOR_EDGE, width: 1 });
       this.floorLayer.addChild(g);
     }
+    this.buildDebugCoords(state);
+  }
+
+  /**
+   * One static (col,row) label per tile, centered, hidden until [G] toggles it on. The
+   * GATE 0 check: turn it on, click a tile, and verify the highlighted coords match the
+   * label under the cursor — i.e. screenToGrid round-trips the projection (CLAUDE.md §5).
+   */
+  private buildDebugCoords(state: GameState): void {
+    this.debugLayer.removeChildren();
+    for (const slot of state.space.slots) {
+      const c = gridToScreen(slot.col, slot.row, 0, this.layout);
+      const label = new Text({
+        text: `${slot.col},${slot.row}`,
+        style: { fill: COLOR_COORDS, fontSize: 13, fontFamily: 'monospace' },
+      });
+      label.anchor.set(0.5);
+      label.position.set(c.x, c.y);
+      this.debugLayer.addChild(label);
+    }
   }
 
   /** Re-project mutable state (placements + plants + interaction). Safe every frame. */
@@ -82,6 +119,7 @@ export class IsoView {
     this.drawContent(state);
 
     this.overlay.clear();
+    this.debugLayer.visible = state.interaction.debugGrid;
     if (state.interaction.debugAoe) this.drawAoe(state);
 
     const { selectedTile, hoverTile } = state.interaction;
@@ -101,6 +139,25 @@ export class IsoView {
     }
 
     this.drawMinigame(state);
+  }
+
+  /**
+   * Debug overlay (toggle): outline every booster's covered tiles in its tint. The tile
+   * directly under the booster reads bright (full benefit); AoE tiles read faint (40%).
+   */
+  private drawAoe(state: GameState): void {
+    for (const p of state.placements) {
+      if (p.kind !== 'equipment') continue;
+      const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
+      for (const off of def.aoe) {
+        const cell = { col: p.col + off.dcol, row: p.row + off.drow };
+        if (!this.onGrid(state, cell)) continue;
+        const under = off.dcol === 0 && off.drow === 0;
+        this.overlay
+          .poly(this.diamond(cell.col, cell.row, under ? 0.86 : 0.74))
+          .stroke({ color: def.color, width: under ? 3 : 2, alpha: under ? 0.85 : 0.35 });
+      }
+    }
   }
 
   /**
@@ -132,21 +189,6 @@ export class IsoView {
     this.overlay.rect(x, bottom - fill, w, fill).fill({ color: COLOR_WATER, alpha: 0.95 });
   }
 
-  /** Debug overlay (toggle): outline every equipment's covered tiles in its tint. */
-  private drawAoe(state: GameState): void {
-    for (const p of state.placements) {
-      if (p.kind !== 'equipment') continue;
-      const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
-      const shape: AoeShape = def.aoe;
-      for (const cell of coveredCells({ col: p.col, row: p.row }, shape)) {
-        if (!this.onGrid(state, cell)) continue;
-        this.overlay
-          .poly(this.diamond(cell.col, cell.row, 0.86))
-          .stroke({ color: def.color, width: 2, alpha: 0.8 });
-      }
-    }
-  }
-
   /**
    * Redraw plants back-to-front. A pot diamond marks the station; a colored blob raised
    * above it reads the product (Green vs Blue distinct per data/products.ts), tinted
@@ -155,6 +197,8 @@ export class IsoView {
    */
   private drawContent(state: GameState): void {
     this.content.clear();
+    this.drawStations(state);
+    this.drawStashes(state);
     this.drawEquipment(state);
 
     const ordered = [...state.plants].sort(
@@ -202,8 +246,51 @@ export class IsoView {
   }
 
   /**
-   * Draw equipment placements (depth-sorted) under the plants: a tinted diamond base with
-   * a raised square cap, so gear reads distinctly from the round plant blobs.
+   * Draw pack tables as low iso slabs over their 2-tile footprint. Depth tie-break: tables
+   * are drawn under plants/boosters (furniture sits behind the crop read), and within a
+   * table its footprint tiles paint back-to-front by depthKey. (Cross-object occlusion vs a
+   * plant *behind* a table is a known prototype artifact — revisited in 2.5 polish.)
+   */
+  private drawStations(state: GameState): void {
+    const H = 18; // table height in logical px
+    const topColor = PACK_STATION.color;
+    const leftColor = lerpColor(topColor, 0x000000, 0.35);
+    const rightColor = lerpColor(topColor, 0x000000, 0.5);
+    for (const st of state.placements) {
+      if (st.kind !== 'packStation') continue;
+      const cells = [...st.footprint].sort(
+        (a, b) => depthKey(a.col, a.row, 0) - depthKey(b.col, b.row, 0),
+      );
+      for (const cell of cells) {
+        const d = this.diamond(cell.col, cell.row, 0.96); // [top, right, bottom, left] x/y pairs
+        const top = d.map((v, i) => (i % 2 === 1 ? v - H : v));
+        // Two front faces give the slab its thickness, then the raised top surface.
+        this.content.poly([d[6], d[7], d[4], d[5], top[4], top[5], top[6], top[7]]).fill(leftColor);
+        this.content.poly([d[4], d[5], d[2], d[3], top[2], top[3], top[4], top[5]]).fill(rightColor);
+        this.content.poly(top).fill(topColor).stroke({ color: COLOR_EDGE, width: 1 });
+      }
+    }
+  }
+
+  /** Draw stashes as small raised crates on their tile, tinted per def (drawer vs floorboard). */
+  private drawStashes(state: GameState): void {
+    const H = 12;
+    for (const st of state.placements) {
+      if (st.kind !== 'stash') continue;
+      const def = STASHES[st.defId as keyof typeof STASHES];
+      const cell = st.footprint[0];
+      const d = this.diamond(cell.col, cell.row, 0.62);
+      const top = d.map((v, i) => (i % 2 === 1 ? v - H : v));
+      this.content.poly([d[6], d[7], d[4], d[5], top[4], top[5], top[6], top[7]]).fill(lerpColor(def.color, 0x000000, 0.35));
+      this.content.poly([d[4], d[5], d[2], d[3], top[2], top[3], top[4], top[5]]).fill(lerpColor(def.color, 0x000000, 0.5));
+      this.content.poly(top).fill(def.color).stroke({ color: COLOR_EDGE, width: 1 });
+    }
+  }
+
+  /**
+   * Draw boosters (depth-sorted) under the plants. Per-square model: several boosters can
+   * share a tile with a plant, so each is a small tinted chip offset to its own spot around
+   * the tile center (see CHIP_OFFSET) — they cluster rather than overlap.
    */
   private drawEquipment(state: GameState): void {
     const ordered = state.placements
@@ -213,12 +300,10 @@ export class IsoView {
       const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
       const c = gridToScreen(p.col, p.row, 0, this.layout);
       const cy = c.y - this.layout.tile.heightStep * 0.5;
+      const off = CHIP_OFFSET[p.defId] ?? { dx: 0, dy: 0 };
+      const s = 6; // chip half-size
       this.content
-        .poly(this.diamond(p.col, p.row, 0.5))
-        .fill(COLOR_POT)
-        .stroke({ color: COLOR_EDGE, width: 1 });
-      this.content
-        .rect(c.x - 11, cy - 11, 22, 22)
+        .rect(c.x + off.dx - s, cy + off.dy - s, s * 2, s * 2)
         .fill(def.color)
         .stroke({ color: COLOR_PLANT_EDGE, width: 2 });
     }

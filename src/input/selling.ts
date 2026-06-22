@@ -5,7 +5,8 @@
  */
 import type { GameState } from '../state/gameState';
 import {
-  scheduleText,
+  stageSlot,
+  sendReply,
   fetchForActiveBuyer,
   resolvePrice,
   dismissActiveBuyer,
@@ -13,15 +14,19 @@ import {
 } from '../sim/buyers';
 
 export type SellingIntent =
-  | { kind: 'schedule'; textId: string; slotIndex: number }
+  | { kind: 'stage'; textId: string; slotIndex: number }
+  | { kind: 'send'; textId: string }
   | { kind: 'fetch' }
   | { kind: 'price'; move: PriceMove }
   | { kind: 'dismiss' };
 
 export function applySellingIntent(state: GameState, intent: SellingIntent): void {
   switch (intent.kind) {
-    case 'schedule':
-      scheduleText(state, intent.textId, intent.slotIndex);
+    case 'stage':
+      stageSlot(state, intent.textId, intent.slotIndex);
+      break;
+    case 'send':
+      sendReply(state, intent.textId);
       break;
     case 'fetch':
       fetchForActiveBuyer(state);

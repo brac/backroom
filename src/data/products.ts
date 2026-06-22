@@ -37,7 +37,9 @@ const SINGLE_TILE: GridOffset[] = [{ dcol: 0, drow: 0 }];
 export const GREEN: ProductDef = {
   id: 'green',
   name: 'Green',
-  baseGrowRate: 0.010,
+  // Maturity/min — the grow-speed dial (BACKLOG "growth needs to be faster"). A light's
+  // maturityMult multiplies this; ticksPerMinute in data/time.ts sets minutes→real-seconds.
+  baseGrowRate: 0.020,
   baseStress: 0.004,
   footprint: SINGLE_TILE,
   priceCeiling: 30,
@@ -49,7 +51,7 @@ export const GREEN: ProductDef = {
 export const BLUE: ProductDef = {
   id: 'blue',
   name: 'Blue',
-  baseGrowRate: 0.006,
+  baseGrowRate: 0.012,
   baseStress: 0.009,
   footprint: SINGLE_TILE,
   priceCeiling: 75,

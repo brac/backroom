@@ -49,8 +49,8 @@ export interface BuyerGenDef {
 
 export const BUYER_GEN: BuyerGenDef = {
   firstTextMinute: 8 * 60,
-  textIntervalMinutes: 150,
-  maxTextsPerDay: 3,
+  textIntervalMinutes: 120,
+  maxTextsPerDay: 4,
   minQuantity: 2,
   maxQuantity: 6,
 };
@@ -73,8 +73,13 @@ export const PRICE: PriceDef = {
   walkHeat: 1,
 };
 
-/** Evening visit slots (minutes since midnight). The player assigns each buyer to one. */
-export const EVENING_SLOTS: number[] = [18 * 60 + 30, 20 * 60, 21 * 60 + 30];
+/**
+ * Visit slots (minutes since midnight) the player assigns each buyer to. Spread across
+ * the day starting mid-morning so cash starts flowing early — the player isn't idle
+ * waiting on an evening-only rush (BACKLOG: "run out of things to do"). Keep them ordered
+ * ascending; the schedule/arrival logic assumes it.
+ */
+export const VISIT_SLOTS: number[] = [10 * 60, 14 * 60, 18 * 60];
 
 /** Per-unit price for a product at a given 0..1 quality. */
 export function unitPrice(priceCeiling: number, quality: number): number {

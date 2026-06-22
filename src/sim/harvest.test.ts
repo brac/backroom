@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { createGameState } from '../state/gameState';
-import { plantAt } from '../input/build';
+import { plantAt, placeEquipment } from '../input/build';
 import { canHarvest, harvestPlant } from './harvest';
+import { NUTRIENTS } from '../data/equipment';
 import {
   harvestFloor,
   harvestCeiling,
@@ -67,6 +68,7 @@ describe('sim/harvest — the payoff roll (slice 1.6)', () => {
     expect(s.storage[0].productId).toBe('green');
     expect(s.storage[0].quantity).toBe(out.quantity);
     expect(s.storage[0].tier).toBe(out.tier.id);
+    expect(s.storage[0].packed).toBe(false); // harvest banks RAW (slice 2.2)
   });
 
   it('clears the plant and frees the slot to replant (the reinvest loop)', () => {
@@ -76,7 +78,7 @@ describe('sim/harvest — the payoff roll (slice 1.6)', () => {
     expect(s.plants).toHaveLength(0);
     expect(s.placements).toHaveLength(0); // station removed
     const slot = s.space.slots.find((sl) => sl.col === 2 && sl.row === 2)!;
-    expect(slot.placementId).toBeNull(); // free again
+    expect(slot.placementIds).toHaveLength(0); // free again
   });
 
   it('same seed → same roll (deterministic); the draw advances rng', () => {
@@ -89,6 +91,20 @@ describe('sim/harvest — the payoff roll (slice 1.6)', () => {
     expect(ra.result).toBe(rb.result);
     expect(ra.quantity).toBe(rb.quantity);
     expect(a.rng.state).not.toBe(rngBefore); // harvest is the Phase-1 rng draw
+  });
+
+  it('nutrients stacked on the tile multiply the harvested yield', () => {
+    // Same seed → same roll; nutrients should scale the banked quantity by yieldMult.
+    const plain = withRipePlant(0.5, 1);
+    const plainOut = harvestPlant(plain, plain.plants[0].id)!;
+
+    const fed = withRipePlant(0.5, 1);
+    placeEquipment(fed, 'nutrients', 2, 2); // stacked on the ripe plant's tile
+    const fedOut = harvestPlant(fed, fed.plants[0].id)!;
+
+    expect(fedOut.result).toBe(plainOut.result); // same roll (deterministic)
+    expect(fedOut.quantity).toBe(Math.round(plainOut.quantity * (NUTRIENTS.effect.yieldMult ?? 1)));
+    expect(fedOut.quantity).toBeGreaterThan(plainOut.quantity);
   });
 
   it('a higher tending streak widens the ceiling and stays within it', () => {

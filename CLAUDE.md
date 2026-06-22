@@ -37,8 +37,8 @@ placeholder names (Green, Blue, Glass, Tabs). They are mechanically just data.
 | View | Iso 2.5D, single room at a time |
 | Time model | Real-time, hard daily clock. The clock runs continuously and **never pauses for a click or skips** — it keeps running even during minigames. (Pause = tab-out / pause menu only.) |
 | Daily limiter | Time-of-day + 3am collapse. **No stamina bar.** Time is the currency: the day is spent by *doing things in real-time* — **tending/minigames consume real-time minutes while the clock keeps running**. No discrete per-click time costs, no "click → wait". The lever for difficulty is **day length**. |
-| Placement effect | Drives harvest **speed AND quality** via adjacency/area-of-effect |
-| Core tension | Floor-space scarcity (equipment vs. plants vs. cosmetics) |
+| Placement effect | Drives harvest **speed, quality AND yield** via **boosters (HYBRID)**. Boosters stack on a plant's own tile AND project to the **4 orthogonal neighbors (NSEW, no diagonals)** with **falloff: full benefit directly under, `AOE_FALLOFF` (40%) on AoE tiles** — except **Nutrients, which is self-only**. *(Changed 2026-06-22: per-square → hybrid NSEW AoE → + 40% falloff.)* |
+| Core tension | **Coin cost** of boosters **+** the spatial choice of where a shared light/fan/water lands (one well-placed light can cover several plants). Not pure floor-space scarcity. *(Changed 2026-06-22.)* |
 | Progression | Bigger **spaces**: Motel → Apartment → House → Warehouse |
 | Product axis | Multiple **products** (not strains). Genetics/breeding is phase 2+. |
 | Selling | Logistics interstitial: triage texts → schedule visits → fetch (multitask grow) → quick price beat |
@@ -76,7 +76,7 @@ The **reinvest** step loops straight back into placement — the primary toy.
 
 ## 4. THE FOUR SYSTEMS & THEIR WEIGHT
 
-1. **Space-building — PRIMARY TOY.** Iso grid of slots. Place plant stations, support equipment (lights/fans/water/humidity) with **footprint + area-of-effect**, and cosmetic pops. Adjacency determines plant outcomes. Floor space is scarce.
+1. **Space-building — PRIMARY TOY.** Iso grid of slots. Place plant stations and **boosters** (light/fan/water/nutrients) that **stack on a plant's own tile** AND project to the **4 orthogonal neighbors (NSEW)** — *Nutrients is self-only*. A plant's environment is every booster whose AoE covers its tile. A well-covered tile grows itself; an uncovered one stays slow/stressed. Scarcity is **coins** plus where you place a shared light/fan/water (one light can cover up to 5 tiles). *(Hybrid model, 2026-06-22.)*
 2. **Grow — TENSION ENGINE.** Each plant tile has health, stress, quality, maturity. Driven by (a) environment of its slot (in the light cone? fan radius?) and (b) tending. A well-built corner grows itself; a bad slot needs babysitting (which costs daily clock-time).
 3. **Tending — ACTIVE VERBS (minigames).** Short, diegetic, anchored to a tile. **Every minigame is skippable by good building** — minigames are the *cost of a lazy/cramped layout*. See MINIGAMES.md.
 4. **Harvest — PAYOFF ROLL.** Quality meter sets the floor; tending streak sets the ceiling; weighted roll between. Loud rarity-flash reveal.
@@ -94,7 +94,7 @@ These mirror the established PixiJS house style. Do not deviate without an expli
 - **Design space.** Letterboxed 1920×1080 logical space; scale to fit. All layout in logical units.
 - **Single mutable `GameState`.** One authoritative state object. Systems read/mutate it; views never own state.
 - **Dumb views.** Views are clear-and-redraw (or diff-and-sync) projections of GameState. **No game logic in views.** A view can be destroyed and rebuilt from state with zero behavioral change.
-- **Data in `data/`.** All tunables — product stats, equipment AoE, buyer archetypes, prices, grow rates, heat values, day-length — live as plain data modules in `src/data/`. **No magic numbers in logic.**
+- **Data in `data/`.** All tunables — product stats, equipment effects, buyer archetypes, prices, grow rates, heat values, day-length — live as plain data modules in `src/data/`. **No magic numbers in logic.**
 - **Deferred audio.** Audio module stubbed; no audio work until a gate explicitly opens it.
 - **Time is sim-time.** Game clock (the in-world day) is derived from accumulated sim ticks, not wall-clock `Date.now()`. One place converts ticks → in-world time. Pause = stop accumulating.
 
@@ -139,8 +139,11 @@ Everything in the first playable must serve answering that. If the grow loop isn
 ## 8. FILE INDEX
 
 - `CLAUDE.md` — this file (the bible / invariants).
+- `docs/HANDOFF.md` — current build state, controls, and what's open (read this first to resume).
 - `docs/PROJECT_OVERVIEW.md` — the design in prose, the why behind each system.
 - `docs/BUILD_PLAN.md` — phased, gated build plan.
 - `docs/PHASE_1_PLAN.md` — the gated slice-by-slice plan for Phase 1 (the grow spiral).
+- `docs/PHASE_2_PLAN.md` — the packing-station build-set (harvest→pack→sell), sliced and gated.
+- `docs/PHASE_2B_PLAN.md` — heat→raid events + stash spots (BL-02), sliced and gated.
 - `docs/MINIGAMES.md` — the tending + selling minigame specs.
 - `docs/DATA_MODEL.md` — GameState shape and the `data/` tunable schemas.

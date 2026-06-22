@@ -14,6 +14,7 @@ import { STARTING_COINS } from '../data/run';
 import type { GridCell } from '../lib/iso';
 import type { ProductId } from '../data/products';
 import type { EquipmentId } from '../data/equipment';
+import type { StashId } from '../data/stash';
 
 /**
  * The real-time day clock (PHASE_1_PLAN §2). Derived from sim ticks in exactly one
@@ -32,13 +33,18 @@ export interface TimeState {
 export interface Slot {
   col: number;
   row: number;
-  placementId: string | null;
+  /**
+   * Ids of everything stacked on this tile. Boosters are per-square and layer on top of
+   * a plant station (BACKLOG / per-square model): a tile can hold one plant station plus
+   * one of each booster type. At most one placement of a given kind/defId per tile.
+   */
+  placementIds: string[];
 }
 
-/** Something placed on the grid: a plant station or support equipment (cosmetics later). */
+/** Something placed on the grid: a plant station, support equipment, a pack table, or a stash. */
 export interface Placement {
   id: string;
-  kind: 'plantStation' | 'equipment';
+  kind: 'plantStation' | 'equipment' | 'packStation' | 'stash';
   /** Def key into data/stations.ts ('plantStation') or data/equipment.ts ('equipment'). */
   defId: string;
   /** Anchor cell. */
@@ -74,6 +80,20 @@ export interface WateringGame {
 }
 
 /**
+ * The active packing session (slice 2.3): opened by clicking a pack table. The player
+ * drags raw units into the box; each drop packs one (raw → packed). Transient so the view
+ * stays a dumb projection. The day clock keeps running the whole time it is open — packing
+ * a big harvest costs real day-time (PHASE_2_PLAN, the throughput pressure).
+ */
+export interface PackSession {
+  stationId: string;
+  /** True while a grabbed raw unit is mid-drag (set on grab, cleared on drop/release). */
+  holding: boolean;
+  /** Units packed since this session opened — drives the count-up feedback. */
+  packedThisSession: number;
+}
+
+/**
  * Harvested product sitting in back-room storage, waiting to sell (slice 1.6 fills this;
  * slice 1.7 draws from it). One stack per harvest: a quantity at a rolled quality tier.
  */
@@ -85,6 +105,11 @@ export interface StorageStack {
   tier: string;
   /** The normalized 0..1 roll result behind the tier (kept for later pricing). */
   quality: number;
+  /**
+   * Packed yet? Harvest banks RAW (`false`); the pack station flips units to `true`
+   * (slice 2.3). From slice 2.4 only packed stock is sellable — packing gates selling.
+   */
+  packed: boolean;
 }
 
 /**
@@ -100,7 +125,12 @@ export interface BuyerText {
   productId: ProductId;
   quantity: number;
   arrivedMinute: number;
-  /** Assigned evening slot index (-> data/buyers EVENING_SLOTS), or null if unscheduled. */
+  /**
+   * Staged-but-not-yet-sent slot pick (-> data/buyers VISIT_SLOTS), or null. The player
+   * taps a slot to stage it; tapping Send commits it to `slotIndex` (the lock-in).
+   */
+  draftSlotIndex: number | null;
+  /** Committed visit-slot index (-> data/buyers VISIT_SLOTS), or null if unscheduled. */
   slotIndex: number | null;
   /** Sale closed or lost — done with this text. */
   resolved: boolean;
@@ -127,8 +157,22 @@ export interface SellingState {
   generatedToday: number;
 }
 
-/** What the next grid click places: plant the armed product, or set down equipment. */
-export type BuildTool = { kind: 'plant' } | { kind: 'equipment'; equipmentId: EquipmentId };
+/** The morning-after record of an overnight raid (slice H.1), shown until the next sleep. */
+export interface RaidReport {
+  /** In-world day the report belongs to (the morning the player wakes to). */
+  day: number;
+  /** Units the raid seized (0 if it fired but found nothing). */
+  seizedUnits: number;
+  /** Units sheltered by hidden stashes (slice H.2). */
+  protectedUnits: number;
+}
+
+/** What the next grid click places: plant the armed product, set down equipment, or a pack table. */
+export type BuildTool =
+  | { kind: 'plant' }
+  | { kind: 'equipment'; equipmentId: EquipmentId }
+  | { kind: 'packStation' }
+  | { kind: 'stash'; stashId: StashId };
 
 /** The armed build choice — the active tool plus the product a plant tool would use. */
 export interface BuildState {
@@ -147,8 +191,26 @@ export interface SpaceState {
 export interface Interaction {
   hoverTile: GridCell | null;
   selectedTile: GridCell | null;
-  /** Debug AoE overlay toggle — the view reads this; no logic depends on it. */
+  /** Last pointer position in logical space, or null — lets dumb views draw a dragged item. */
+  pointer: { x: number; y: number } | null;
+  /** Phone panel shown? Toggled by the [P] hotkey; the view reads this. */
+  phoneOpen: boolean;
+  /**
+   * Debug grid overlay: per-tile (col,row) labels for confirming screenToGrid round-trips
+   * (GATE 0). Toggled by [G]; the view reads this. No logic depends on it.
+   */
+  debugGrid: boolean;
+  /**
+   * AoE overlay: outline each booster's covered tiles (own tile + NSEW; nutrients self).
+   * Toggled by [A] so the player can see coverage when placing. The view reads this.
+   */
   debugAoe: boolean;
+  /**
+   * DEV ONLY: wall-time multiplier the app loop feeds the fixed-step sim (1 = normal).
+   * More fixed steps per frame, same deterministic step — just fast-forward, not a
+   * different sim rate. No shipping logic reads this.
+   */
+  devTimeScale: number;
 }
 
 export interface GameState {
@@ -171,12 +233,17 @@ export interface GameState {
   /** The active tending minigame, or null. One at a time (slice 1.5). */
   minigame: WateringGame | null;
 
+  /** The active packing session, or null. Opened by clicking a pack table (slice 2.3). */
+  packing: PackSession | null;
+
   /** Back-room storage: harvested product waiting to sell (slice 1.6). */
   storage: StorageStack[];
 
   coins: number;
-  /** Soft cap on selling intensity; cools overnight (slice 1.7, events Phase 2). */
+  /** Soft cap on selling intensity; cools overnight and can trigger a raid (slice H.1). */
   heat: number;
+  /** Last night's raid outcome, or null if no raid fired. Shown in the morning HUD. */
+  lastRaid: RaidReport | null;
   selling: SellingState;
 
   interaction: Interaction;
@@ -186,7 +253,7 @@ function buildSlots(cols: number, rows: number): Slot[] {
   const slots: Slot[] = [];
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
-      slots.push({ col, row, placementId: null });
+      slots.push({ col, row, placementIds: [] });
     }
   }
   return slots;
@@ -217,9 +284,11 @@ export function createGameState(seed: number): GameState {
     plants: [],
     build: { selectedProductId: 'green', tool: { kind: 'plant' } },
     minigame: null,
+    packing: null,
     storage: [],
     coins: STARTING_COINS,
     heat: 0,
+    lastRaid: null,
     selling: {
       texts: [],
       activeBuyer: null,
@@ -230,7 +299,11 @@ export function createGameState(seed: number): GameState {
       hoverTile: null,
       // Start with the center tile selected so the iso projection is visible at boot.
       selectedTile: { col: Math.floor(space.cols / 2), row: Math.floor(space.rows / 2) },
+      pointer: null,
+      phoneOpen: true,
+      debugGrid: false,
       debugAoe: false,
+      devTimeScale: 1,
     },
   };
 }

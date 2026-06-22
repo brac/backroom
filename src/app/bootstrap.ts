@@ -15,14 +15,20 @@ import { IsoView } from '../view/isoView';
 import { Hud } from '../ui/hud';
 import { Phone } from '../ui/phone';
 import { Counter } from '../ui/counter';
+import { DevPanel } from '../ui/devPanel';
+import { PackingPanel } from '../ui/packing';
+import { RaidBanner } from '../ui/raidBanner';
 import { HarvestReveal } from '../ui/harvestReveal';
 import { updateHover, selectAtPointer } from '../input/pointer';
-import { armProduct, armEquipment, buildAtPointer } from '../input/build';
+import { armProduct, armEquipment, armPackStation, armStash, buildAtPointer } from '../input/build';
 import { startWateringAtPointer, harvestAtPointer } from '../input/tend';
+import { openPackingAtPointer } from '../input/packing';
 import { applySellingIntent } from '../input/selling';
 import { screenToLogical } from './letterbox';
 import { sleep } from '../sim/time';
 import { releaseWatering } from '../sim/watering';
+import { completeAllGrowth } from '../sim/grow';
+import { packDrop, closePacking, rawCount } from '../sim/packing';
 
 /** Center the grid in logical space: cell (0,0)'s origin so the grid midpoint sits at center. */
 function centeredLayout(cols: number, rows: number): IsoLayout {
@@ -74,7 +80,17 @@ export async function bootstrap(seed: number): Promise<void> {
   const counter = new Counter();
   world.addChild(counter.root);
 
-  // The harvest reveal sits on top of everything (UI juice; never intercepts input).
+  // Dev-only cheat cluster (bottom-left). Lives outside the shipping loop.
+  const devPanel = new DevPanel();
+  world.addChild(devPanel.root);
+
+  // The packing modal (opened by clicking a pack table).
+  const packingPanel = new PackingPanel();
+  world.addChild(packingPanel.root);
+
+  // Transient event overlays on top of everything (UI juice; never intercept input).
+  const raidBanner = new RaidBanner();
+  world.addChild(raidBanner.root);
   const reveal = new HarvestReveal();
   world.addChild(reveal.root);
 
@@ -94,8 +110,15 @@ export async function bootstrap(seed: number): Promise<void> {
   app.canvas.addEventListener('pointermove', (e) => {
     const p = canvasPoint(e);
     const lg = screenToLogical(p.x, p.y, viewport);
-    // Don't hover a grid tile sitting under an opaque selling panel.
-    if (counter.containsPoint(state, lg.x, lg.y) || phone.containsPoint(lg.x, lg.y)) {
+    state.interaction.pointer = lg; // lets the packing modal draw the dragged unit
+    // While the packing modal is open it owns the screen; no grid hover behind it.
+    if (state.packing) {
+      state.interaction.hoverTile = null;
+      return;
+    }
+    // Don't hover a grid tile sitting under an opaque panel (selling panels or dev cluster).
+    const onPhone = state.interaction.phoneOpen && phone.containsPoint(lg.x, lg.y);
+    if (counter.containsPoint(state, lg.x, lg.y) || onPhone || devPanel.containsPoint(lg.x, lg.y)) {
       state.interaction.hoverTile = null;
       return;
     }
@@ -107,6 +130,17 @@ export async function bootstrap(seed: number): Promise<void> {
   app.canvas.addEventListener('pointerdown', (e) => {
     const p = canvasPoint(e);
     const lg = screenToLogical(p.x, p.y, viewport);
+    state.interaction.pointer = lg;
+    // While packing is open it's a modal: it consumes every click. Close button or a click
+    // outside the panel closes it; grabbing the raw bin starts a drag (drop lands on release).
+    if (state.packing) {
+      if (packingPanel.hitClose(lg.x, lg.y) || !packingPanel.containsPoint(lg.x, lg.y)) {
+        closePacking(state);
+      } else if (packingPanel.hitGrab(lg.x, lg.y) && rawCount(state) > 0) {
+        state.packing.holding = true;
+      }
+      return;
+    }
     // A click anywhere on a visible panel is consumed (apply its intent if it hit a
     // control), so it never leaks to the grid the panel overlaps.
     if (counter.containsPoint(state, lg.x, lg.y)) {
@@ -114,9 +148,15 @@ export async function bootstrap(seed: number): Promise<void> {
       if (intent) applySellingIntent(state, intent);
       return;
     }
-    if (phone.containsPoint(lg.x, lg.y)) {
+    if (state.interaction.phoneOpen && phone.containsPoint(lg.x, lg.y)) {
       const intent = phone.hitTest(state, lg.x, lg.y);
       if (intent) applySellingIntent(state, intent);
+      return;
+    }
+    const devIntent = devPanel.hitTest(lg.x, lg.y);
+    if (devIntent) {
+      if (devIntent.kind === 'completeGrowth') completeAllGrowth(state);
+      else if (devIntent.kind === 'setTimeScale') state.interaction.devTimeScale = devIntent.scale;
       return;
     }
     const harvested = harvestAtPointer(state, p.x, p.y, viewport, layout);
@@ -125,35 +165,63 @@ export async function bootstrap(seed: number): Promise<void> {
       return;
     }
     if (startWateringAtPointer(state, p.x, p.y, viewport, layout)) return;
+    // Clicking a pack table opens its packing session (before build, so it never tries to
+    // place onto the occupied table tile).
+    if (openPackingAtPointer(state, p.x, p.y, viewport, layout)) return;
     if (!buildAtPointer(state, p.x, p.y, viewport, layout)) {
       selectAtPointer(state, p.x, p.y, viewport, layout);
     }
   });
   // Release anywhere commits an open watering gauge at its current fill (the green-zone read).
-  window.addEventListener('pointerup', () => releaseWatering(state));
+  // While packing, releasing a grabbed unit over the box packs one (raw → packed).
+  window.addEventListener('pointerup', (e) => {
+    releaseWatering(state);
+    if (state.packing?.holding) {
+      const p = canvasPoint(e);
+      const lg = screenToLogical(p.x, p.y, viewport);
+      if (packingPanel.hitBox(lg.x, lg.y)) packDrop(state);
+      state.packing.holding = false;
+    }
+  });
 
-  // Build palette: 1/2 arm a product to plant; 3/4/5 arm equipment to place.
-  // S = sleep (the one chosen time jump); D toggles the debug AoE overlay.
+  // Build palette: 1/2 arm a product to plant; 3/4/5/6 arm boosters; 7 arms the pack table;
+  // 8/9 arm stashes. S = sleep (the one chosen time jump); P toggles the phone.
   window.addEventListener('keydown', (e) => {
     if (e.key === '1') armProduct(state, 'green');
     else if (e.key === '2') armProduct(state, 'blue');
     else if (e.key === '3') armEquipment(state, 'light');
     else if (e.key === '4') armEquipment(state, 'fan');
     else if (e.key === '5') armEquipment(state, 'water');
+    else if (e.key === '6') armEquipment(state, 'nutrients');
+    else if (e.key === '7') armPackStation(state);
+    else if (e.key === '8') armStash(state, 'drawer');
+    else if (e.key === '9') armStash(state, 'floorboard');
     else if (e.key === 's' || e.key === 'S') sleep(state);
-    else if (e.key === 'd' || e.key === 'D') {
+    else if (e.key === 'p' || e.key === 'P') {
+      state.interaction.phoneOpen = !state.interaction.phoneOpen;
+    } else if (e.key === 'g' || e.key === 'G') {
+      state.interaction.debugGrid = !state.interaction.debugGrid;
+    } else if (e.key === 'a' || e.key === 'A') {
       state.interaction.debugAoe = !state.interaction.debugAoe;
+    } else if (e.key === 'Escape') {
+      closePacking(state);
     }
   });
 
   // Fixed-step sim, render decoupled: drain sim steps, then project state to the view.
   const sim = createSimLoop(state);
   app.ticker.add((ticker) => {
-    sim.advance(ticker.deltaMS);
+    // Dev fast-forward: feed scaled wall-time so the fixed step just runs more often.
+    sim.advance(ticker.deltaMS * state.interaction.devTimeScale);
     view.sync(state);
     hud.sync(state);
     phone.sync(state);
     counter.sync(state);
+    devPanel.sync(state);
+    packingPanel.sync(state);
+    packingPanel.update(ticker.deltaMS); // packing juice (box pulse / flourish), on render time
+    raidBanner.sync(state);
+    raidBanner.update(ticker.deltaMS); // morning raid banner, on render time
     reveal.update(ticker.deltaMS); // presentation-only juice, on render time
   });
 
