@@ -7,6 +7,7 @@ import { Container, Text } from 'pixi.js';
 import type { GameState } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
 import { EQUIPMENT } from '../data/equipment';
+import { PLANT_STATION } from '../data/stations';
 import { GROW } from '../data/grow';
 import { formatClock } from './format';
 
@@ -47,10 +48,13 @@ export class Hud {
     const tool = state.build.tool;
     const armed =
       tool.kind === 'plant'
-        ? PRODUCTS[state.build.selectedProductId].name
-        : `${EQUIPMENT[tool.equipmentId].name} (equip)`;
+        ? `${PRODUCTS[state.build.selectedProductId].name} ($${PLANT_STATION.cost})`
+        : `${EQUIPMENT[tool.equipmentId].name} ($${EQUIPMENT[tool.equipmentId].cost})`;
     const aoe = state.interaction.debugAoe ? 'on' : 'off';
     const watering = state.minigame ? '   WATERING — release in the green zone' : '';
-    this.line.text = `Armed: ${armed}   Plants: ${state.plants.length}   [1]Green [2]Blue [3]Light [4]Fan [5]Water  [S]Sleep  [D]AoE:${aoe}${watering}`;
+    const pot = PLANT_STATION.cost;
+    this.line.text =
+      `Armed: ${armed}   Plants: ${state.plants.length}   ` +
+      `[1]Green $${pot} [2]Blue $${pot} [3]Light $${EQUIPMENT.light.cost} [4]Fan $${EQUIPMENT.fan.cost} [5]Water $${EQUIPMENT.water.cost}  [S]Sleep  [D]AoE:${aoe}${watering}`;
   }
 }

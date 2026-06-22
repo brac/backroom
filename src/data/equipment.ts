@@ -36,6 +36,8 @@ export interface EquipmentDef {
   /** Coverage shape projected from the anchor. */
   aoe: AoeShape;
   effect: EquipmentEffect;
+  /** Coin cost to place (slice 1.8 reinvest). */
+  cost: number;
   /** View tint so equipment reads distinctly on the grid (the dumb view reads this). */
   color: number;
 }
@@ -49,6 +51,7 @@ export const LIGHT: EquipmentDef = {
   // A 2-deep beam facing +row; place it so the cone falls across your plants.
   aoe: { kind: 'cone', facing: { dcol: 0, drow: 1 }, length: 2 },
   effect: { maturityMult: 1.8 },
+  cost: 40,
   color: 0xffe08a,
 };
 
@@ -58,6 +61,7 @@ export const FAN: EquipmentDef = {
   footprint: SINGLE_TILE,
   aoe: { kind: 'radius', radius: 1 },
   effect: { stressReduction: 0.7 },
+  cost: 30,
   color: 0x8fd3ff,
 };
 
@@ -67,6 +71,7 @@ export const WATER: EquipmentDef = {
   footprint: SINGLE_TILE,
   aoe: { kind: 'radius', radius: 1 },
   effect: { autoWater: true },
+  cost: 50,
   color: 0x4aa3ff,
 };
 

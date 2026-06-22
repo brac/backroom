@@ -9,7 +9,9 @@ import {
   placeEquipment,
   plantAt,
 } from './build';
-import { DEFAULT_SEED } from '../data/run';
+import { DEFAULT_SEED, STARTING_COINS } from '../data/run';
+import { PLANT_STATION } from '../data/stations';
+import { EQUIPMENT } from '../data/equipment';
 
 describe('build / planting', () => {
   it('plants the armed product, occupies the slot, and adds a fresh plant', () => {
@@ -100,5 +102,46 @@ describe('build / equipment placement', () => {
     expect(plant!.kind).toBe('plantStation');
     expect(state.plants).toHaveLength(1);
     expect(state.plants[0].productId).toBe('blue');
+  });
+});
+
+describe('build / reinvest economy (slice 1.8)', () => {
+  it('planting and placing equipment spend coins', () => {
+    const state = createGameState(DEFAULT_SEED);
+    expect(state.coins).toBe(STARTING_COINS);
+
+    plantAt(state, 0, 0);
+    expect(state.coins).toBe(STARTING_COINS - PLANT_STATION.cost);
+
+    placeEquipment(state, 'light', 2, 0);
+    expect(state.coins).toBe(STARTING_COINS - PLANT_STATION.cost - EQUIPMENT.light.cost);
+  });
+
+  it('cannot build when broke — the click is refused and no coins go negative', () => {
+    const state = createGameState(DEFAULT_SEED);
+    state.coins = 5; // less than any cost
+
+    expect(canPlant(state, 0, 0)).toBe(false);
+    expect(plantAt(state, 0, 0)).toBeNull();
+    expect(canPlaceEquipment(state, 'fan', 1, 1)).toBe(false);
+    expect(placeEquipment(state, 'fan', 1, 1)).toBeNull();
+
+    expect(state.coins).toBe(5);
+    expect(state.placements).toHaveLength(0);
+  });
+
+  it('closes the spiral: earned coins buy more gear and another plant', () => {
+    const state = createGameState(DEFAULT_SEED);
+    state.coins = PLANT_STATION.cost; // exactly one plant's worth
+    expect(plantAt(state, 0, 0)).not.toBeNull();
+    expect(state.coins).toBe(0);
+
+    // Broke now — can't plant again until a sale lands coins.
+    expect(plantAt(state, 1, 0)).toBeNull();
+
+    state.coins += 50; // a harvest sold (slice 1.7)
+    armProduct(state, 'blue');
+    expect(plantAt(state, 1, 0)).not.toBeNull(); // reinvest → plant again
+    expect(state.plants).toHaveLength(2);
   });
 });

@@ -12,12 +12,15 @@ export interface StationDef {
   name: string;
   /** Tiles occupied by the station, anchor-relative. */
   footprint: GridOffset[];
+  /** Coin cost to plant in one (slice 1.8 reinvest). */
+  cost: number;
 }
 
 export const POT: StationDef = {
   id: 'pot',
   name: 'Pot',
   footprint: [{ dcol: 0, drow: 0 }],
+  cost: 10,
 };
 
 /** The station every Phase-1 plant uses; later slices add larger-footprint stations. */

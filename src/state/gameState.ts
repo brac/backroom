@@ -10,6 +10,7 @@ import { Mulberry32 } from '../lib/mulberry32';
 import { MOTEL, type SpaceId } from '../data/space';
 import { TIME, phaseForMinute, type DayPhase } from '../data/time';
 import { BUYER_GEN, type Archetype } from '../data/buyers';
+import { STARTING_COINS } from '../data/run';
 import type { GridCell } from '../lib/iso';
 import type { ProductId } from '../data/products';
 import type { EquipmentId } from '../data/equipment';
@@ -217,7 +218,7 @@ export function createGameState(seed: number): GameState {
     build: { selectedProductId: 'green', tool: { kind: 'plant' } },
     minigame: null,
     storage: [],
-    coins: 0,
+    coins: STARTING_COINS,
     heat: 0,
     selling: {
       texts: [],

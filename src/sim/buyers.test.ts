@@ -87,8 +87,9 @@ describe('sim/buyers — fetch & price beat', () => {
     const expected = Math.round(
       unitPrice(PRODUCTS[text.productId].priceCeiling, 0.8) * text.quantity * arch.priceMult,
     );
+    const coins0 = s.coins;
     resolvePrice(s, 'hold');
-    expect(s.coins).toBe(expected);
+    expect(s.coins).toBe(coins0 + expected);
     expect(s.heat).toBe(PRODUCTS[text.productId].heatPerSale);
     expect(s.selling.activeBuyer).toBeNull();
     expect(s.storage).toHaveLength(0); // product left the back room
@@ -96,9 +97,10 @@ describe('sim/buyers — fetch & price beat', () => {
 
   it('fetch without stock is a lost sale (noStock → dismiss)', () => {
     const { s } = buyerAtCounter();
+    const coins0 = s.coins;
     fetchForActiveBuyer(s); // nothing in storage
     expect(s.selling.activeBuyer?.phase).toBe('noStock');
-    expect(s.coins).toBe(0);
+    expect(s.coins).toBe(coins0); // lost sale earns nothing
 
     dismissActiveBuyer(s);
     expect(s.selling.activeBuyer).toBeNull();
@@ -114,10 +116,11 @@ describe('sim/buyers — fetch & price beat', () => {
     expect(setup).not.toBeNull();
     const { s, text } = setup!;
     stock(s, text.productId, text.quantity, 0.7);
+    const coins0 = s.coins;
 
     fetchForActiveBuyer(s);
     resolvePrice(s, 'push');
-    expect(s.coins).toBe(0); // walked
+    expect(s.coins).toBe(coins0); // walked — no coins
     expect(s.heat).toBe(PRICE.walkHeat);
     const restored = s.storage.reduce((n, st) => n + st.quantity, 0);
     expect(restored).toBe(text.quantity); // product back in storage

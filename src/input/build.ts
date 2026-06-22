@@ -36,9 +36,9 @@ function footprintFree(state: GameState, col: number, row: number, footprint: Gr
   return true;
 }
 
-/** True iff a plant station fits on an empty slot at (col,row). */
+/** True iff a plant station fits on an empty slot at (col,row) AND the coins are there. */
 export function canPlant(state: GameState, col: number, row: number): boolean {
-  return footprintFree(state, col, row, PLANT_STATION.footprint);
+  return state.coins >= PLANT_STATION.cost && footprintFree(state, col, row, PLANT_STATION.footprint);
 }
 
 /**
@@ -76,12 +76,14 @@ export function plantAt(state: GameState, col: number, row: number): Placement |
 
   state.placements.push(placement);
   state.plants.push(plant);
+  state.coins -= PLANT_STATION.cost; // pay for the station (slice 1.8)
   return placement;
 }
 
-/** True iff the given equipment fits (footprint on-grid and empty) at (col,row). */
+/** True iff the equipment fits at (col,row) AND the player can afford it. */
 export function canPlaceEquipment(state: GameState, equipmentId: EquipmentId, col: number, row: number): boolean {
-  return footprintFree(state, col, row, EQUIPMENT[equipmentId].footprint);
+  const def = EQUIPMENT[equipmentId];
+  return state.coins >= def.cost && footprintFree(state, col, row, def.footprint);
 }
 
 /**
@@ -111,6 +113,7 @@ export function placeEquipment(
     slotAt(state, cell.col, cell.row)!.placementId = placement.id;
   }
   state.placements.push(placement);
+  state.coins -= def.cost; // pay for the equipment (slice 1.8)
   return placement;
 }
 
