@@ -13,9 +13,10 @@ import { ISO_TILE } from '../data/iso';
 import type { IsoLayout } from '../lib/iso';
 import { IsoView } from '../view/isoView';
 import { Hud } from '../ui/hud';
+import { HarvestReveal } from '../ui/harvestReveal';
 import { updateHover, selectAtPointer } from '../input/pointer';
 import { armProduct, armEquipment, buildAtPointer } from '../input/build';
-import { startWateringAtPointer } from '../input/tend';
+import { startWateringAtPointer, harvestAtPointer } from '../input/tend';
 import { sleep } from '../sim/time';
 import { releaseWatering } from '../sim/watering';
 
@@ -63,6 +64,10 @@ export async function bootstrap(seed: number): Promise<void> {
   const hud = new Hud();
   world.addChild(hud.root);
 
+  // The harvest reveal sits on top of everything (UI juice; never intercepts input).
+  const reveal = new HarvestReveal();
+  world.addChild(reveal.root);
+
   let viewport: Viewport = computeViewport(window.innerWidth, window.innerHeight);
   const resize = (): void => {
     viewport = computeViewport(window.innerWidth, window.innerHeight);
@@ -80,10 +85,15 @@ export async function bootstrap(seed: number): Promise<void> {
     const p = canvasPoint(e);
     updateHover(state, p.x, p.y, viewport, layout);
   });
-  // Press: a plant pinging for water opens the watering gauge (hold to fill); otherwise
-  // apply the armed build tool; otherwise select the tile for highlight feedback.
+  // Press priority on a plant tile: harvest a ready plant (loud reveal) → else water a
+  // pinging plant (hold to fill) → else apply the armed build tool → else select the tile.
   app.canvas.addEventListener('pointerdown', (e) => {
     const p = canvasPoint(e);
+    const harvested = harvestAtPointer(state, p.x, p.y, viewport, layout);
+    if (harvested) {
+      reveal.trigger(harvested);
+      return;
+    }
     if (startWateringAtPointer(state, p.x, p.y, viewport, layout)) return;
     if (!buildAtPointer(state, p.x, p.y, viewport, layout)) {
       selectAtPointer(state, p.x, p.y, viewport, layout);
@@ -112,6 +122,7 @@ export async function bootstrap(seed: number): Promise<void> {
     sim.advance(ticker.deltaMS);
     view.sync(state);
     hud.sync(state);
+    reveal.update(ticker.deltaMS); // presentation-only juice, on render time
   });
 
   logDeterminism(seed);

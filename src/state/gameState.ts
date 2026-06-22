@@ -71,6 +71,20 @@ export interface WateringGame {
   gauge: number; // 0..1, rises while held
 }
 
+/**
+ * Harvested product sitting in back-room storage, waiting to sell (slice 1.6 fills this;
+ * slice 1.7 draws from it). One stack per harvest: a quantity at a rolled quality tier.
+ */
+export interface StorageStack {
+  id: string;
+  productId: ProductId;
+  quantity: number;
+  /** Harvest rarity tier id (-> data/harvest.ts HARVEST_TIERS). */
+  tier: string;
+  /** The normalized 0..1 roll result behind the tier (kept for later pricing). */
+  quality: number;
+}
+
 /** What the next grid click places: plant the armed product, or set down equipment. */
 export type BuildTool = { kind: 'plant' } | { kind: 'equipment'; equipmentId: EquipmentId };
 
@@ -115,8 +129,8 @@ export interface GameState {
   /** The active tending minigame, or null. One at a time (slice 1.5). */
   minigame: WateringGame | null;
 
-  // --- Seams for later phases, intentionally empty ---
-  storage: never[]; // -> StorageStack[] in slice 1.6
+  /** Back-room storage: harvested product waiting to sell (slice 1.6). */
+  storage: StorageStack[];
 
   interaction: Interaction;
 }

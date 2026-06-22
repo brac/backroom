@@ -42,13 +42,16 @@ export function releaseWatering(state: GameState): void {
   if (plant) {
     const { lo, hi } = WATERING.greenZone;
     if (mg.gauge >= lo && mg.gauge <= hi) {
-      // Good fill: relieve stress, small quality nudge, clear the ping.
+      // Good fill: relieve stress, small quality nudge, clear the ping, extend the
+      // tending streak (which raises the harvest ceiling — slice 1.6).
       plant.stress = Math.max(0, plant.stress - WATERING.stressRelief);
       plant.quality = Math.min(1, plant.quality + WATERING.qualityBonus);
       plant.needsWater = plant.stress >= WATERING.stressTrigger;
+      plant.tendingStreak += 1;
     } else if (mg.gauge > hi) {
-      // Overflow: over-watering adds stress.
+      // Overflow: over-watering adds stress and breaks the tending streak.
       plant.stress = Math.min(1, plant.stress + WATERING.overflowStressPenalty);
+      plant.tendingStreak = 0;
     }
     // Under-water (< lo): no effect — but the real time spent is already gone.
   }

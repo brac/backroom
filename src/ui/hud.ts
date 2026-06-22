@@ -7,6 +7,7 @@ import { Container, Text } from 'pixi.js';
 import type { GameState } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
 import { EQUIPMENT } from '../data/equipment';
+import { GROW } from '../data/grow';
 
 /** Minute-of-day → wall-clock HH:MM (24h wrap, so 27:00 reads as 03:00). */
 function formatClock(minuteOfDay: number): string {
@@ -42,7 +43,10 @@ export class Hud {
   sync(state: GameState): void {
     const { day, minuteOfDay, phase, collapsed } = state.time;
     const status = collapsed ? '— COLLAPSED (press S to sleep)' : phase.toUpperCase();
-    this.clock.text = `Day ${day}   ${formatClock(minuteOfDay)}   ${status}`;
+    const stored = state.storage.reduce((sum, s) => sum + s.quantity, 0);
+    const ready = state.plants.some((p) => p.maturity >= GROW.harvestReady);
+    const cue = ready ? '   ★ HARVEST READY — click the plant' : '';
+    this.clock.text = `Day ${day}   ${formatClock(minuteOfDay)}   ${status}   Storage: ${stored}${cue}`;
 
     const tool = state.build.tool;
     const armed =
