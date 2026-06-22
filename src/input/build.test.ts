@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { createGameState } from '../state/gameState';
-import { armProduct, canPlant, plantAt } from './build';
+import {
+  armProduct,
+  armEquipment,
+  buildAt,
+  canPlant,
+  canPlaceEquipment,
+  placeEquipment,
+  plantAt,
+} from './build';
 import { DEFAULT_SEED } from '../data/run';
 
 describe('build / planting', () => {
@@ -49,5 +57,48 @@ describe('build / planting', () => {
     const b = plantAt(state, 1, 0)!;
     expect(a.id).not.toBe(b.id);
     expect(state.plants[0].productId).toBe('green');
+  });
+});
+
+describe('build / equipment placement', () => {
+  it('places equipment, occupies the slot, and adds no plant', () => {
+    const state = createGameState(DEFAULT_SEED);
+    const placement = placeEquipment(state, 'light', 1, 1);
+
+    expect(placement).not.toBeNull();
+    expect(placement!.kind).toBe('equipment');
+    expect(placement!.defId).toBe('light');
+    expect(state.plants).toHaveLength(0);
+
+    const slot = state.space.slots.find((s) => s.col === 1 && s.row === 1)!;
+    expect(slot.placementId).toBe(placement!.id);
+  });
+
+  it('equipment and plants compete for the same floor (the tension)', () => {
+    const state = createGameState(DEFAULT_SEED);
+    placeEquipment(state, 'fan', 2, 2);
+
+    // The slot is taken — a plant cannot go there, and vice versa.
+    expect(canPlant(state, 2, 2)).toBe(false);
+    expect(plantAt(state, 2, 2)).toBeNull();
+
+    plantAt(state, 3, 2);
+    expect(canPlaceEquipment(state, 'light', 3, 2)).toBe(false);
+    expect(placeEquipment(state, 'light', 3, 2)).toBeNull();
+  });
+
+  it('buildAt dispatches on the armed tool', () => {
+    const state = createGameState(DEFAULT_SEED);
+
+    armEquipment(state, 'fan');
+    const fan = buildAt(state, 0, 0);
+    expect(fan!.kind).toBe('equipment');
+    expect(state.plants).toHaveLength(0);
+
+    armProduct(state, 'blue');
+    const plant = buildAt(state, 1, 0);
+    expect(plant!.kind).toBe('plantStation');
+    expect(state.plants).toHaveLength(1);
+    expect(state.plants[0].productId).toBe('blue');
   });
 });

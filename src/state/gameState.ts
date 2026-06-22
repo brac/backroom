@@ -11,6 +11,7 @@ import { MOTEL, type SpaceId } from '../data/space';
 import { TIME, phaseForMinute, type DayPhase } from '../data/time';
 import type { GridCell } from '../lib/iso';
 import type { ProductId } from '../data/products';
+import type { EquipmentId } from '../data/equipment';
 
 /**
  * The real-time day clock (PHASE_1_PLAN §2). Derived from sim ticks in exactly one
@@ -32,16 +33,16 @@ export interface Slot {
   placementId: string | null;
 }
 
-/** Something placed on the grid. Phase 1 only places plant stations (kind grows later). */
+/** Something placed on the grid: a plant station or support equipment (cosmetics later). */
 export interface Placement {
   id: string;
-  kind: 'plantStation';
-  /** Def key into data/stations.ts (later: data/equipment.ts for kind 'equipment'). */
+  kind: 'plantStation' | 'equipment';
+  /** Def key into data/stations.ts ('plantStation') or data/equipment.ts ('equipment'). */
   defId: string;
   /** Anchor cell. */
   col: number;
   row: number;
-  /** Absolute cells occupied — the station footprint resolved against the anchor. */
+  /** Absolute cells occupied — the def footprint resolved against the anchor. */
   footprint: GridCell[];
 }
 
@@ -57,9 +58,13 @@ export interface Plant {
   tendingStreak: number; // -> harvest CEILING (slice 1.6)
 }
 
-/** The armed build choice — which product the next click plants. */
+/** What the next grid click places: plant the armed product, or set down equipment. */
+export type BuildTool = { kind: 'plant' } | { kind: 'equipment'; equipmentId: EquipmentId };
+
+/** The armed build choice — the active tool plus the product a plant tool would use. */
 export interface BuildState {
   selectedProductId: ProductId;
+  tool: BuildTool;
 }
 
 export interface SpaceState {
@@ -73,6 +78,8 @@ export interface SpaceState {
 export interface Interaction {
   hoverTile: GridCell | null;
   selectedTile: GridCell | null;
+  /** Debug AoE overlay toggle — the view reads this; no logic depends on it. */
+  debugAoe: boolean;
 }
 
 export interface GameState {
@@ -131,12 +138,13 @@ export function createGameState(seed: number): GameState {
     nextEntityId: 1,
     placements: [],
     plants: [],
-    build: { selectedProductId: 'green' },
+    build: { selectedProductId: 'green', tool: { kind: 'plant' } },
     storage: [],
     interaction: {
       hoverTile: null,
       // Start with the center tile selected so the iso projection is visible at boot.
       selectedTile: { col: Math.floor(space.cols / 2), row: Math.floor(space.rows / 2) },
+      debugAoe: false,
     },
   };
 }

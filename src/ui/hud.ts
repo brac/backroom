@@ -6,6 +6,7 @@
 import { Container, Text } from 'pixi.js';
 import type { GameState } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
+import { EQUIPMENT } from '../data/equipment';
 
 /** Minute-of-day → wall-clock HH:MM (24h wrap, so 27:00 reads as 03:00). */
 function formatClock(minuteOfDay: number): string {
@@ -43,7 +44,12 @@ export class Hud {
     const status = collapsed ? '— COLLAPSED (press S to sleep)' : phase.toUpperCase();
     this.clock.text = `Day ${day}   ${formatClock(minuteOfDay)}   ${status}`;
 
-    const armed = PRODUCTS[state.build.selectedProductId];
-    this.line.text = `Armed: ${armed.name}   Plants: ${state.plants.length}   [1] Green  [2] Blue  [S] Sleep  ·  click an empty tile to plant`;
+    const tool = state.build.tool;
+    const armed =
+      tool.kind === 'plant'
+        ? PRODUCTS[state.build.selectedProductId].name
+        : `${EQUIPMENT[tool.equipmentId].name} (equip)`;
+    const aoe = state.interaction.debugAoe ? 'on' : 'off';
+    this.line.text = `Armed: ${armed}   Plants: ${state.plants.length}   [1]Green [2]Blue [3]Light [4]Fan  [S]Sleep  [D]AoE:${aoe}`;
   }
 }

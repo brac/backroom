@@ -14,7 +14,7 @@ import type { IsoLayout } from '../lib/iso';
 import { IsoView } from '../view/isoView';
 import { Hud } from '../ui/hud';
 import { updateHover, selectAtPointer } from '../input/pointer';
-import { armProduct, plantAtPointer } from '../input/build';
+import { armProduct, armEquipment, buildAtPointer } from '../input/build';
 import { sleep } from '../sim/time';
 
 /** Center the grid in logical space: cell (0,0)'s origin so the grid midpoint sits at center. */
@@ -78,21 +78,26 @@ export async function bootstrap(seed: number): Promise<void> {
     const p = canvasPoint(e);
     updateHover(state, p.x, p.y, viewport, layout);
   });
-  // Click plants the armed product on an empty slot; if nothing is planted (occupied /
-  // off-grid), fall back to selecting the tile so the highlight still gives feedback.
+  // Click applies the armed build tool (plant or equipment) on an empty slot; if nothing
+  // fits (occupied / off-grid), fall back to selecting the tile for highlight feedback.
   app.canvas.addEventListener('pointerdown', (e) => {
     const p = canvasPoint(e);
-    if (!plantAtPointer(state, p.x, p.y, viewport, layout)) {
+    if (!buildAtPointer(state, p.x, p.y, viewport, layout)) {
       selectAtPointer(state, p.x, p.y, viewport, layout);
     }
   });
 
-  // Keys 1/2 arm which product the next click plants (the minimal build palette).
-  // S = sleep: the player's one chosen time jump to the next morning (PHASE_1_PLAN §2).
+  // Build palette: 1/2 arm a product to plant; 3/4 arm equipment to place.
+  // S = sleep (the one chosen time jump); D toggles the debug AoE overlay.
   window.addEventListener('keydown', (e) => {
     if (e.key === '1') armProduct(state, 'green');
     else if (e.key === '2') armProduct(state, 'blue');
+    else if (e.key === '3') armEquipment(state, 'light');
+    else if (e.key === '4') armEquipment(state, 'fan');
     else if (e.key === 's' || e.key === 'S') sleep(state);
+    else if (e.key === 'd' || e.key === 'D') {
+      state.interaction.debugAoe = !state.interaction.debugAoe;
+    }
   });
 
   // Fixed-step sim, render decoupled: drain sim steps, then project state to the view.

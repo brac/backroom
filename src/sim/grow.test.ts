@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { createGameState } from '../state/gameState';
-import { plantAt } from '../input/build';
+import { plantAt, placeEquipment } from '../input/build';
 import { stepSim } from './step';
-import { growPlants } from './grow';
+import { growPlants, envForSlot } from './grow';
 import { sleep } from './time';
 import { GREEN } from '../data/products';
 import { GROW } from '../data/grow';
+import { LIGHT, FAN } from '../data/equipment';
 import { TIME, MINUTES_PER_DAY } from '../data/time';
 
 /** Helper: a fresh state with one Green plant on the center tile. */
@@ -86,7 +87,7 @@ describe('sim/grow — growth over time (slice 1.3)', () => {
     expect(s.time.day).toBe(2);
   });
 
-  it('is deterministic and draws no randomness', () => {
+  it('is deterministic and draws no randomness (with AoE in play)', () => {
     const a = withGreenPlant();
     const b = withGreenPlant();
     const rngBefore = a.rng.state;
@@ -94,8 +95,59 @@ describe('sim/grow — growth over time (slice 1.3)', () => {
       stepSim(a);
       stepSim(b);
     }
+    placeEquipment(a, 'light', 2, 1);
+    placeEquipment(b, 'light', 2, 1);
     expect(a.plants[0].maturity).toBe(b.plants[0].maturity);
     expect(a.plants[0].quality).toBe(b.plants[0].quality);
     expect(a.rng.state).toBe(rngBefore);
+  });
+});
+
+describe('sim/grow — placement matters (slice 1.4 AoE)', () => {
+  it('envForSlot is neutral with no equipment', () => {
+    const s = createGameState(1);
+    expect(envForSlot(s, { col: 2, row: 2 })).toEqual({ maturityMult: 1, stressReduction: 0 });
+  });
+
+  it('a light cone multiplies grow-rate only on covered tiles', () => {
+    const s = createGameState(1);
+    // Light at (2,1) facing +row, length 2 → covers (2,2), and (1,3)/(2,3)/(3,3).
+    placeEquipment(s, 'light', 2, 1);
+    expect(envForSlot(s, { col: 2, row: 2 }).maturityMult).toBe(LIGHT.effect.maturityMult);
+    expect(envForSlot(s, { col: 0, row: 0 }).maturityMult).toBe(1); // outside the cone
+  });
+
+  it('a plant under the light matures faster than one in the dark', () => {
+    const lit = createGameState(1);
+    placeEquipment(lit, 'light', 2, 1);
+    plantAt(lit, 2, 2); // inside the cone
+
+    const dark = createGameState(1);
+    plantAt(dark, 2, 2);
+
+    growPlants(lit, 20);
+    growPlants(dark, 20);
+    expect(lit.plants[0].maturity).toBeGreaterThan(dark.plants[0].maturity);
+    expect(lit.plants[0].maturity).toBeCloseTo(
+      GREEN.baseGrowRate * (LIGHT.effect.maturityMult ?? 1) * 20,
+      10,
+    );
+  });
+
+  it('a fan radius reduces stress accrual for covered plants', () => {
+    const calm = createGameState(1);
+    placeEquipment(calm, 'fan', 2, 2);
+    plantAt(calm, 2, 3); // within radius 1 of the fan
+
+    const exposed = createGameState(1);
+    plantAt(exposed, 2, 3);
+
+    growPlants(calm, 20);
+    growPlants(exposed, 20);
+    expect(calm.plants[0].stress).toBeLessThan(exposed.plants[0].stress);
+    expect(calm.plants[0].stress).toBeCloseTo(
+      GREEN.baseStress * (1 - (FAN.effect.stressReduction ?? 0)) * 20,
+      10,
+    );
   });
 });

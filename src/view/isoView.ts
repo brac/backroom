@@ -10,6 +10,8 @@ import type { GameState } from '../state/gameState';
 import { gridToScreen, depthKey, type IsoLayout, type GridCell } from '../lib/iso';
 import { PRODUCTS } from '../data/products';
 import { GROW } from '../data/grow';
+import { EQUIPMENT } from '../data/equipment';
+import { coveredCells, type AoeShape } from '../lib/aoe';
 
 const COLOR_TILE = 0x2c2f3a;
 const COLOR_TILE_ALT = 0x33363f;
@@ -72,11 +74,13 @@ export class IsoView {
     }
   }
 
-  /** Re-project mutable state (plants + interaction). Cheap; safe to call every frame. */
+  /** Re-project mutable state (placements + plants + interaction). Safe every frame. */
   sync(state: GameState): void {
     this.drawContent(state);
 
     this.overlay.clear();
+    if (state.interaction.debugAoe) this.drawAoe(state);
+
     const { selectedTile, hoverTile } = state.interaction;
 
     if (selectedTile && this.onGrid(state, selectedTile)) {
@@ -94,6 +98,21 @@ export class IsoView {
     }
   }
 
+  /** Debug overlay (toggle): outline every equipment's covered tiles in its tint. */
+  private drawAoe(state: GameState): void {
+    for (const p of state.placements) {
+      if (p.kind !== 'equipment') continue;
+      const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
+      const shape: AoeShape = def.aoe;
+      for (const cell of coveredCells({ col: p.col, row: p.row }, shape)) {
+        if (!this.onGrid(state, cell)) continue;
+        this.overlay
+          .poly(this.diamond(cell.col, cell.row, 0.86))
+          .stroke({ color: def.color, width: 2, alpha: 0.8 });
+      }
+    }
+  }
+
   /**
    * Redraw plants back-to-front. A pot diamond marks the station; a colored blob raised
    * above it reads the product (Green vs Blue distinct per data/products.ts), tinted
@@ -102,6 +121,8 @@ export class IsoView {
    */
   private drawContent(state: GameState): void {
     this.content.clear();
+    this.drawEquipment(state);
+
     const ordered = [...state.plants].sort(
       (a, b) => depthKey(a.slot.col, a.slot.row, 0) - depthKey(b.slot.col, b.slot.row, 0),
     );
@@ -135,6 +156,29 @@ export class IsoView {
       if (plant.maturity > 0) {
         this.content.rect(bx, by, barW * plant.maturity, barH).fill(COLOR_MATURITY);
       }
+    }
+  }
+
+  /**
+   * Draw equipment placements (depth-sorted) under the plants: a tinted diamond base with
+   * a raised square cap, so gear reads distinctly from the round plant blobs.
+   */
+  private drawEquipment(state: GameState): void {
+    const ordered = state.placements
+      .filter((p) => p.kind === 'equipment')
+      .sort((a, b) => depthKey(a.col, a.row, 0) - depthKey(b.col, b.row, 0));
+    for (const p of ordered) {
+      const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
+      const c = gridToScreen(p.col, p.row, 0, this.layout);
+      const cy = c.y - this.layout.tile.heightStep * 0.5;
+      this.content
+        .poly(this.diamond(p.col, p.row, 0.5))
+        .fill(COLOR_POT)
+        .stroke({ color: COLOR_EDGE, width: 1 });
+      this.content
+        .rect(c.x - 11, cy - 11, 22, 22)
+        .fill(def.color)
+        .stroke({ color: COLOR_PLANT_EDGE, width: 2 });
     }
   }
 

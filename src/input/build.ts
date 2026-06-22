@@ -5,28 +5,40 @@
  * (the pointer wrapper is the only part that touches the viewport).
  */
 import type { GameState, Placement, Plant, Slot } from '../state/gameState';
-import { screenToGrid, applyOffset, type IsoLayout } from '../lib/iso';
+import { screenToGrid, applyOffset, type IsoLayout, type GridOffset } from '../lib/iso';
 import { screenToLogical, type Viewport } from '../app/letterbox';
 import { PLANT_STATION } from '../data/stations';
+import { EQUIPMENT, type EquipmentId } from '../data/equipment';
 import type { ProductId } from '../data/products';
 
-/** Arm the product the next plant click will use. */
+/** Arm the plant tool with a product — the next grid click plants it. */
 export function armProduct(state: GameState, productId: ProductId): void {
   state.build.selectedProductId = productId;
+  state.build.tool = { kind: 'plant' };
+}
+
+/** Arm an equipment tool — the next grid click sets that piece down. */
+export function armEquipment(state: GameState, equipmentId: EquipmentId): void {
+  state.build.tool = { kind: 'equipment', equipmentId };
 }
 
 function slotAt(state: GameState, col: number, row: number): Slot | undefined {
   return state.space.slots.find((s) => s.col === col && s.row === row);
 }
 
-/** True iff every cell the station's footprint would occupy is on-grid and empty. */
-export function canPlant(state: GameState, col: number, row: number): boolean {
-  for (const off of PLANT_STATION.footprint) {
+/** True iff every cell `footprint` would occupy (anchored at col,row) is on-grid and empty. */
+function footprintFree(state: GameState, col: number, row: number, footprint: GridOffset[]): boolean {
+  for (const off of footprint) {
     const cell = applyOffset({ col, row }, off);
     const slot = slotAt(state, cell.col, cell.row);
     if (!slot || slot.placementId !== null) return false;
   }
   return true;
+}
+
+/** True iff a plant station fits on an empty slot at (col,row). */
+export function canPlant(state: GameState, col: number, row: number): boolean {
+  return footprintFree(state, col, row, PLANT_STATION.footprint);
 }
 
 /**
@@ -66,8 +78,51 @@ export function plantAt(state: GameState, col: number, row: number): Placement |
   return placement;
 }
 
-/** Pointer → grid, then plant. Returns the placement, or null if nothing was planted. */
-export function plantAtPointer(
+/** True iff the given equipment fits (footprint on-grid and empty) at (col,row). */
+export function canPlaceEquipment(state: GameState, equipmentId: EquipmentId, col: number, row: number): boolean {
+  return footprintFree(state, col, row, EQUIPMENT[equipmentId].footprint);
+}
+
+/**
+ * Place a piece of equipment at (col,row): create the placement and mark its footprint
+ * occupied. No plant is created. Returns the placement, or null if it doesn't fit. The AoE
+ * shape/effect is read from data by defId, so nothing AoE-specific is stored here.
+ */
+export function placeEquipment(
+  state: GameState,
+  equipmentId: EquipmentId,
+  col: number,
+  row: number,
+): Placement | null {
+  if (!canPlaceEquipment(state, equipmentId, col, row)) return null;
+
+  const def = EQUIPMENT[equipmentId];
+  const n = state.nextEntityId++;
+  const placement: Placement = {
+    id: `place-${n}`,
+    kind: 'equipment',
+    defId: def.id,
+    col,
+    row,
+    footprint: def.footprint.map((off) => applyOffset({ col, row }, off)),
+  };
+  for (const cell of placement.footprint) {
+    slotAt(state, cell.col, cell.row)!.placementId = placement.id;
+  }
+  state.placements.push(placement);
+  return placement;
+}
+
+/** Apply the armed build tool at (col,row): plant the product or set down equipment. */
+export function buildAt(state: GameState, col: number, row: number): Placement | null {
+  const tool = state.build.tool;
+  return tool.kind === 'plant'
+    ? plantAt(state, col, row)
+    : placeEquipment(state, tool.equipmentId, col, row);
+}
+
+/** Pointer → grid, then apply the armed tool. Returns the placement, or null if nothing fit. */
+export function buildAtPointer(
   state: GameState,
   canvasX: number,
   canvasY: number,
@@ -76,5 +131,5 @@ export function plantAtPointer(
 ): Placement | null {
   const logical = screenToLogical(canvasX, canvasY, vp);
   const cell = screenToGrid(logical.x, logical.y, layout);
-  return plantAt(state, cell.col, cell.row);
+  return buildAt(state, cell.col, cell.row);
 }

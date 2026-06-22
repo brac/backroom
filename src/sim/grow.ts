@@ -8,16 +8,43 @@
  *   - in one big jump across the overnight sleep skip (sim/time.ts `sleep`),
  * so "you wake to riper plants" is the same math as real-time growth.
  *
- * Phase 1.3 uses a NEUTRAL environment (no equipment yet). Slice 1.4 multiplies the
- * grow-rate / divides the stress by the AoE of lights and fans covering each slot.
+ * Placement is fused in here (slice 1.4): the AoE of every light/fan covering a plant's
+ * slot multiplies its grow-rate and reduces its stress accrual. A well-placed corner
+ * grows itself; a bad slot stays slow and stressed — the whole trick (DATA_MODEL).
  */
 import type { GameState } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
 import { GROW } from '../data/grow';
 import { TIME } from '../data/time';
+import { EQUIPMENT } from '../data/equipment';
+import { aoeCovers, type AoeShape } from '../lib/aoe';
+import type { GridCell } from '../lib/iso';
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** The aggregated environment a slot sits in, from all equipment AoE covering it. */
+interface SlotEnv {
+  /** Product of every covering light's maturityMult (1 = no light). */
+  maturityMult: number;
+  /** Combined stress reduction in [0,1) — fans stack multiplicatively on remaining stress. */
+  stressReduction: number;
+}
+
+/** Aggregate equipment AoE over `cell` (PHASE_1_PLAN §1.4, DATA_MODEL "Effective grow-rate"). */
+export function envForSlot(state: GameState, cell: GridCell): SlotEnv {
+  let maturityMult = 1;
+  let stressKept = 1; // fraction of stress accrual that survives the fans
+  for (const p of state.placements) {
+    if (p.kind !== 'equipment') continue;
+    const def = EQUIPMENT[p.defId as keyof typeof EQUIPMENT];
+    const shape: AoeShape = def.aoe;
+    if (!aoeCovers({ col: p.col, row: p.row }, shape, cell)) continue;
+    if (def.effect.maturityMult) maturityMult *= def.effect.maturityMult;
+    if (def.effect.stressReduction) stressKept *= 1 - def.effect.stressReduction;
+  }
+  return { maturityMult, stressReduction: 1 - stressKept };
 }
 
 /** Quality accrued per sim-minute (the DATA_MODEL qualityCurve): suppressed by stress. */
@@ -25,13 +52,17 @@ function qualityGainPerMinute(health: number, stress: number): number {
   return GROW.qualityGainPerMinute * health * (1 - GROW.stressQualityPenalty * stress);
 }
 
-/** Advance every plant by `minutes` in-world minutes. The single grow core. */
+/** Advance every plant by `minutes` in-world minutes, fused with its slot's AoE env. */
 export function growPlants(state: GameState, minutes: number): void {
   if (minutes <= 0) return;
   for (const plant of state.plants) {
     const product = PRODUCTS[plant.productId];
-    plant.maturity = clamp01(plant.maturity + product.baseGrowRate * minutes);
-    plant.stress = clamp01(plant.stress + product.baseStress * minutes);
+    const env = envForSlot(state, plant.slot);
+    const growRate = product.baseGrowRate * env.maturityMult;
+    const stressGain = product.baseStress * (1 - env.stressReduction);
+
+    plant.maturity = clamp01(plant.maturity + growRate * minutes);
+    plant.stress = clamp01(plant.stress + stressGain * minutes);
     plant.quality = clamp01(
       plant.quality + qualityGainPerMinute(plant.health, plant.stress) * minutes,
     );
