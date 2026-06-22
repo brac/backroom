@@ -8,13 +8,7 @@ import type { GameState } from '../state/gameState';
 import { PRODUCTS } from '../data/products';
 import { EQUIPMENT } from '../data/equipment';
 import { GROW } from '../data/grow';
-
-/** Minute-of-day → wall-clock HH:MM (24h wrap, so 27:00 reads as 03:00). */
-function formatClock(minuteOfDay: number): string {
-  const h = Math.floor(minuteOfDay / 60) % 24;
-  const m = minuteOfDay % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
+import { formatClock } from './format';
 
 export class Hud {
   readonly root: Container;
@@ -46,7 +40,9 @@ export class Hud {
     const stored = state.storage.reduce((sum, s) => sum + s.quantity, 0);
     const ready = state.plants.some((p) => p.maturity >= GROW.harvestReady);
     const cue = ready ? '   ★ HARVEST READY — click the plant' : '';
-    this.clock.text = `Day ${day}   ${formatClock(minuteOfDay)}   ${status}   Storage: ${stored}${cue}`;
+    this.clock.text =
+      `Day ${day}   ${formatClock(minuteOfDay)}   ${status}   ` +
+      `Coins: ${state.coins}   Heat: ${state.heat}   Storage: ${stored}${cue}`;
 
     const tool = state.build.tool;
     const armed =

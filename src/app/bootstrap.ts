@@ -13,10 +13,14 @@ import { ISO_TILE } from '../data/iso';
 import type { IsoLayout } from '../lib/iso';
 import { IsoView } from '../view/isoView';
 import { Hud } from '../ui/hud';
+import { Phone } from '../ui/phone';
+import { Counter } from '../ui/counter';
 import { HarvestReveal } from '../ui/harvestReveal';
 import { updateHover, selectAtPointer } from '../input/pointer';
 import { armProduct, armEquipment, buildAtPointer } from '../input/build';
 import { startWateringAtPointer, harvestAtPointer } from '../input/tend';
+import { applySellingIntent } from '../input/selling';
+import { screenToLogical } from './letterbox';
 import { sleep } from '../sim/time';
 import { releaseWatering } from '../sim/watering';
 
@@ -64,6 +68,12 @@ export async function bootstrap(seed: number): Promise<void> {
   const hud = new Hud();
   world.addChild(hud.root);
 
+  // Selling panels: the phone (daytime scheduling) and counter (evening transaction).
+  const phone = new Phone();
+  world.addChild(phone.root);
+  const counter = new Counter();
+  world.addChild(counter.root);
+
   // The harvest reveal sits on top of everything (UI juice; never intercepts input).
   const reveal = new HarvestReveal();
   world.addChild(reveal.root);
@@ -83,12 +93,32 @@ export async function bootstrap(seed: number): Promise<void> {
   };
   app.canvas.addEventListener('pointermove', (e) => {
     const p = canvasPoint(e);
+    const lg = screenToLogical(p.x, p.y, viewport);
+    // Don't hover a grid tile sitting under an opaque selling panel.
+    if (counter.containsPoint(state, lg.x, lg.y) || phone.containsPoint(lg.x, lg.y)) {
+      state.interaction.hoverTile = null;
+      return;
+    }
     updateHover(state, p.x, p.y, viewport, layout);
   });
-  // Press priority on a plant tile: harvest a ready plant (loud reveal) → else water a
-  // pinging plant (hold to fill) → else apply the armed build tool → else select the tile.
+  // Press priority: selling panels (phone/counter) first, so a click on a panel never
+  // leaks to the grid; then harvest a ready plant (loud reveal) → water a pinging plant
+  // (hold to fill) → apply the armed build tool → select the tile.
   app.canvas.addEventListener('pointerdown', (e) => {
     const p = canvasPoint(e);
+    const lg = screenToLogical(p.x, p.y, viewport);
+    // A click anywhere on a visible panel is consumed (apply its intent if it hit a
+    // control), so it never leaks to the grid the panel overlaps.
+    if (counter.containsPoint(state, lg.x, lg.y)) {
+      const intent = counter.hitTest(state, lg.x, lg.y);
+      if (intent) applySellingIntent(state, intent);
+      return;
+    }
+    if (phone.containsPoint(lg.x, lg.y)) {
+      const intent = phone.hitTest(state, lg.x, lg.y);
+      if (intent) applySellingIntent(state, intent);
+      return;
+    }
     const harvested = harvestAtPointer(state, p.x, p.y, viewport, layout);
     if (harvested) {
       reveal.trigger(harvested);
@@ -122,6 +152,8 @@ export async function bootstrap(seed: number): Promise<void> {
     sim.advance(ticker.deltaMS);
     view.sync(state);
     hud.sync(state);
+    phone.sync(state);
+    counter.sync(state);
     reveal.update(ticker.deltaMS); // presentation-only juice, on render time
   });
 

@@ -9,6 +9,7 @@
 import { Mulberry32 } from '../lib/mulberry32';
 import { MOTEL, type SpaceId } from '../data/space';
 import { TIME, phaseForMinute, type DayPhase } from '../data/time';
+import { BUYER_GEN, type Archetype } from '../data/buyers';
 import type { GridCell } from '../lib/iso';
 import type { ProductId } from '../data/products';
 import type { EquipmentId } from '../data/equipment';
@@ -85,6 +86,46 @@ export interface StorageStack {
   quality: number;
 }
 
+/**
+ * Selling state (slice 1.7). Firms up the DATA_MODEL sketch for Phase 1: the buyer's
+ * archetype is embedded in the text, and the text's `slotIndex` *is* the schedule (no
+ * separate Buyer[]/ScheduledVisit[] yet). The selling cycle stays a lean interstitial.
+ */
+export interface BuyerText {
+  id: string;
+  archetype: Archetype;
+  /** Rolled clarity of the archetype tell (0..1) shown on the phone. */
+  tell: number;
+  productId: ProductId;
+  quantity: number;
+  arrivedMinute: number;
+  /** Assigned evening slot index (-> data/buyers EVENING_SLOTS), or null if unscheduled. */
+  slotIndex: number | null;
+  /** Sale closed or lost — done with this text. */
+  resolved: boolean;
+}
+
+/** The live counter transaction for the buyer currently at the counter. */
+export type CounterPhase = 'counter' | 'fetched' | 'noStock';
+
+export interface ActiveBuyer {
+  textId: string;
+  phase: CounterPhase;
+  /** Avg 0..1 quality of the pulled units (set at fetch). */
+  fetchedQuality: number | null;
+  /** Per-unit price at the fetched quality (set at fetch). */
+  unitPrice: number | null;
+}
+
+export interface SellingState {
+  texts: BuyerText[];
+  activeBuyer: ActiveBuyer | null;
+  /** In-world minute the next text may arrive. */
+  nextTextMinute: number;
+  /** Texts generated so far today (against the daily cap). */
+  generatedToday: number;
+}
+
 /** What the next grid click places: plant the armed product, or set down equipment. */
 export type BuildTool = { kind: 'plant' } | { kind: 'equipment'; equipmentId: EquipmentId };
 
@@ -132,6 +173,11 @@ export interface GameState {
   /** Back-room storage: harvested product waiting to sell (slice 1.6). */
   storage: StorageStack[];
 
+  coins: number;
+  /** Soft cap on selling intensity; cools overnight (slice 1.7, events Phase 2). */
+  heat: number;
+  selling: SellingState;
+
   interaction: Interaction;
 }
 
@@ -171,6 +217,14 @@ export function createGameState(seed: number): GameState {
     build: { selectedProductId: 'green', tool: { kind: 'plant' } },
     minigame: null,
     storage: [],
+    coins: 0,
+    heat: 0,
+    selling: {
+      texts: [],
+      activeBuyer: null,
+      nextTextMinute: BUYER_GEN.firstTextMinute,
+      generatedToday: 0,
+    },
     interaction: {
       hoverTile: null,
       // Start with the center tile selected so the iso projection is visible at boot.

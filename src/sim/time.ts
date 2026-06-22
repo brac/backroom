@@ -11,6 +11,8 @@
  */
 import type { GameState } from '../state/gameState';
 import { TIME, MINUTES_PER_DAY, phaseForMinute } from '../data/time';
+import { BUYER_GEN } from '../data/buyers';
+import { HEAT } from '../data/heat';
 import { growPlants } from './grow';
 
 /** Advance the clock by one fixed tick. */
@@ -54,5 +56,13 @@ export function sleep(state: GameState): number {
   t.collapsed = false;
   t.tickInMinute = 0;
   state.minigame = null; // an in-progress water is abandoned by sleeping
+
+  // A fresh day of selling: clear texts/schedule (ghosted buyers just vanish in Phase 1)
+  // and cool the heat overnight (CLAUDE.md §2).
+  state.selling.texts = [];
+  state.selling.activeBuyer = null;
+  state.selling.nextTextMinute = BUYER_GEN.firstTextMinute;
+  state.selling.generatedToday = 0;
+  state.heat = Math.max(0, state.heat - HEAT.coolOvernight);
   return skipped;
 }
