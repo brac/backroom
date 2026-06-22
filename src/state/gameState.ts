@@ -8,8 +8,23 @@
  */
 import { Mulberry32 } from '../lib/mulberry32';
 import { MOTEL, type SpaceId } from '../data/space';
+import { TIME, phaseForMinute, type DayPhase } from '../data/time';
 import type { GridCell } from '../lib/iso';
 import type { ProductId } from '../data/products';
+
+/**
+ * The real-time day clock (PHASE_1_PLAN §2). Derived from sim ticks in exactly one
+ * place (sim/time.ts) — views/ui only read it. The clock never pauses for an action;
+ * `collapsed` latches at 3am and only `sleep` clears it onto the next morning.
+ */
+export interface TimeState {
+  day: number; // 1-based day counter
+  minuteOfDay: number; // absolute minutes-since-midnight (past midnight → > 1440)
+  phase: DayPhase;
+  collapsed: boolean; // hit the 3am collapse; clock frozen until sleep
+  /** Sub-minute tick accumulator (0..ticksPerMinute). The tick→minute bridge. */
+  tickInMinute: number;
+}
 
 export interface Slot {
   col: number;
@@ -66,6 +81,8 @@ export interface GameState {
   /** Fixed-step counter; the single source of truth for time (CLAUDE.md §5). */
   tick: number;
 
+  time: TimeState;
+
   space: SpaceState;
 
   /** Monotonic id source for placements/plants. Counter, not RNG — identity, not chance. */
@@ -103,6 +120,13 @@ export function createGameState(seed: number): GameState {
     seed,
     rng: new Mulberry32(seed),
     tick: 0,
+    time: {
+      day: 1,
+      minuteOfDay: TIME.morningStart,
+      phase: phaseForMinute(TIME.morningStart),
+      collapsed: false,
+      tickInMinute: 0,
+    },
     space,
     nextEntityId: 1,
     placements: [],

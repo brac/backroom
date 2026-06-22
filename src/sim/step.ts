@@ -6,7 +6,9 @@
  * each a function that advances state by one fixed dt.
  */
 import type { GameState } from '../state/gameState';
+import { advanceTime } from './time';
 
 export function stepSim(state: GameState): void {
   state.tick += 1;
+  advanceTime(state);
 }

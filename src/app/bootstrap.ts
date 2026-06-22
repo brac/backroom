@@ -15,6 +15,7 @@ import { IsoView } from '../view/isoView';
 import { Hud } from '../ui/hud';
 import { updateHover, selectAtPointer } from '../input/pointer';
 import { armProduct, plantAtPointer } from '../input/build';
+import { sleep } from '../sim/time';
 
 /** Center the grid in logical space: cell (0,0)'s origin so the grid midpoint sits at center. */
 function centeredLayout(cols: number, rows: number): IsoLayout {
@@ -87,9 +88,11 @@ export async function bootstrap(seed: number): Promise<void> {
   });
 
   // Keys 1/2 arm which product the next click plants (the minimal build palette).
+  // S = sleep: the player's one chosen time jump to the next morning (PHASE_1_PLAN §2).
   window.addEventListener('keydown', (e) => {
     if (e.key === '1') armProduct(state, 'green');
     else if (e.key === '2') armProduct(state, 'blue');
+    else if (e.key === 's' || e.key === 'S') sleep(state);
   });
 
   // Fixed-step sim, render decoupled: drain sim steps, then project state to the view.
